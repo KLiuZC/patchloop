@@ -21,23 +21,41 @@ class _Git:
             key: value for key, value in os.environ.items() if not key.startswith("GIT_")
         }
         self.environment.update(
-            GIT_CONFIG_NOSYSTEM="1", GIT_CONFIG_GLOBAL=os.devnull,
-            GIT_NO_REPLACE_OBJECTS="1", GIT_OPTIONAL_LOCKS="0",
-            GIT_TERMINAL_PROMPT="0", GIT_NO_LAZY_FETCH="1", GIT_ATTR_NOSYSTEM="1",
+            GIT_CONFIG_NOSYSTEM="1",
+            GIT_CONFIG_GLOBAL=os.devnull,
+            GIT_NO_REPLACE_OBJECTS="1",
+            GIT_OPTIONAL_LOCKS="0",
+            GIT_TERMINAL_PROMPT="0",
+            GIT_NO_LAZY_FETCH="1",
+            GIT_ATTR_NOSYSTEM="1",
         )
         self.command = ["git", "--no-pager", "--no-replace-objects", "--literal-pathspecs"]
         for setting in (
-            "core.hooksPath=" + os.devnull, "core.fsmonitor=false", "core.fileMode=true",
-            "core.symlinks=true", "core.ignoreStat=false", "submodule.recurse=false",
-            "core.attributesFile=" + os.devnull, "core.autocrlf=false", "core.eol=lf",
-            "diff.external=", "protocol.allow=never", "gc.auto=0", "maintenance.auto=false",
+            "core.hooksPath=" + os.devnull,
+            "core.fsmonitor=false",
+            "core.fileMode=true",
+            "core.symlinks=true",
+            "core.ignoreStat=false",
+            "submodule.recurse=false",
+            "core.attributesFile=" + os.devnull,
+            "core.autocrlf=false",
+            "core.eol=lf",
+            "diff.external=",
+            "protocol.allow=never",
+            "gc.auto=0",
+            "maintenance.auto=false",
         ):
             self.command.extend(["-c", setting])
 
     def run(self, *arguments, input_data=None):
         result = subprocess.run(
-            self.command + list(arguments), cwd=str(self.root), env=self.environment,
-            stdout=subprocess.PIPE, stderr=subprocess.PIPE, timeout=120, input=input_data,
+            self.command + list(arguments),
+            cwd=str(self.root),
+            env=self.environment,
+            stdout=subprocess.PIPE,
+            stderr=subprocess.PIPE,
+            timeout=120,
+            input=input_data,
         )
         if result.returncode:
             raise _Rejected("git validation failed")
@@ -76,12 +94,32 @@ def _validate_repository(repository):
     root = repository.root
     metadata = root / ".git"
     for name in (
-        "commondir", "gitdir", "worktrees", "shallow", "info/grafts", "objects/info/alternates",
-        "MERGE_HEAD", "CHERRY_PICK_HEAD", "REVERT_HEAD", "rebase-merge", "rebase-apply", "index.lock",
+        "commondir",
+        "gitdir",
+        "worktrees",
+        "shallow",
+        "info/grafts",
+        "objects/info/alternates",
+        "MERGE_HEAD",
+        "CHERRY_PICK_HEAD",
+        "REVERT_HEAD",
+        "rebase-merge",
+        "rebase-apply",
+        "index.lock",
     ):
         if os.path.lexists(str(metadata / name)):
             raise _Rejected("repository is shared, incomplete, or has an operation in progress")
-    for name in ("HEAD", "ORIG_HEAD", "index", "config", "config.worktree", "objects", "refs", "logs", "info"):
+    for name in (
+        "HEAD",
+        "ORIG_HEAD",
+        "index",
+        "config",
+        "config.worktree",
+        "objects",
+        "refs",
+        "logs",
+        "info",
+    ):
         if (metadata / name).is_symlink():
             raise _Rejected("symlinked git metadata is not allowed")
     for directory in (metadata / "refs", metadata / "logs"):
@@ -91,7 +129,9 @@ def _validate_repository(repository):
     if repository.run("rev-parse", "--is-bare-repository").strip() != b"false":
         raise _Rejected("bare repositories are not allowed")
     for argument, expected in (
-        ("--show-toplevel", root), ("--absolute-git-dir", metadata), ("--git-common-dir", metadata),
+        ("--show-toplevel", root),
+        ("--absolute-git-dir", metadata),
+        ("--git-common-dir", metadata),
     ):
         reported = Path(os.fsdecode(repository.run("rev-parse", argument).rstrip(b"\n")))
         if not reported.is_absolute():
@@ -99,7 +139,10 @@ def _validate_repository(repository):
         if reported.resolve() != expected:
             raise _Rejected("git repository or worktree is redirected")
     configuration = repository.run("config", "--null", "--list")
-    if any(record.split(b"\n", 1)[0].lower().startswith(b"filter.") for record in configuration.split(b"\0")):
+    if any(
+        record.split(b"\n", 1)[0].lower().startswith(b"filter.")
+        for record in configuration.split(b"\0")
+    ):
         raise _Rejected("checkout filters are not allowed")
 
 
@@ -119,17 +162,26 @@ def _compare(before, after):
 
 
 def _blob_id(content):
-    return hashlib.sha1(b"blob " + str(len(content)).encode("ascii") + b"\0" + content).hexdigest().encode("ascii")
+    return (
+        hashlib.sha1(b"blob " + str(len(content)).encode("ascii") + b"\0" + content)
+        .hexdigest()
+        .encode("ascii")
+    )
 
 
 def _validate_checkout(repository, entries):
     attributes = repository.run(
-        "check-attr", "--all", "-z", "--stdin", input_data=b"".join(path + b"\0" for path in entries),
+        "check-attr",
+        "--all",
+        "-z",
+        "--stdin",
+        input_data=b"".join(path + b"\0" for path in entries),
     ).split(b"\0")[:-1]
     for offset in range(0, len(attributes), 3):
-        attribute, value = attributes[offset + 1:offset + 3]
+        attribute, value = attributes[offset + 1 : offset + 3]
         if value not in {b"unset", b"unspecified"} and (
-            attribute in {b"ident", b"working-tree-encoding"} or (attribute == b"eol" and value != b"lf")
+            attribute in {b"ident", b"working-tree-encoding"}
+            or (attribute == b"eol" and value != b"lf")
         ):
             raise _Rejected("checkout content transformations are not allowed")
 
@@ -151,7 +203,10 @@ def _clean(repository, entries):
         raise _Rejected("index differs from HEAD")
     for path, (mode, kind, blob) in entries.items():
         components = path.split(b"/")
-        if any(component in {b"", b".", b".."} or component.lower() == b".git" for component in components):
+        if any(
+            component in {b"", b".", b".."} or component.lower() == b".git"
+            for component in components
+        ):
             raise _Rejected("unsafe tracked path")
         location = repository.root
         for component in components[:-1]:
@@ -160,12 +215,17 @@ def _clean(repository, entries):
                 raise _Rejected("tracked parent is not a real directory")
         location = location / os.fsdecode(components[-1])
         if mode == b"160000" and kind == b"commit":
-            if location.is_symlink() or (location.exists() and (not location.is_dir() or any(location.iterdir()))):
+            if location.is_symlink() or (
+                location.exists() and (not location.is_dir() or any(location.iterdir()))
+            ):
                 raise _Rejected("populated submodules require separate validation")
             continue
         metadata = location.lstat()
         if mode == b"120000" and kind == b"blob":
-            if not stat.S_ISLNK(metadata.st_mode) or _blob_id(os.fsencode(os.readlink(location))) != blob:
+            if (
+                not stat.S_ISLNK(metadata.st_mode)
+                or _blob_id(os.fsencode(os.readlink(location))) != blob
+            ):
                 raise _Rejected("tracked symlink differs from HEAD")
         elif mode in {b"100644", b"100755"} and kind == b"blob":
             if not stat.S_ISREG(metadata.st_mode):
@@ -175,7 +235,10 @@ def _clean(repository, entries):
             descriptor = os.open(str(location), os.O_RDONLY | getattr(os, "O_NOFOLLOW", 0))
             with os.fdopen(descriptor, "rb") as stream:
                 opened = os.fstat(stream.fileno())
-                if not stat.S_ISREG(opened.st_mode) or (opened.st_dev, opened.st_ino) != (metadata.st_dev, metadata.st_ino):
+                if not stat.S_ISREG(opened.st_mode) or (opened.st_dev, opened.st_ino) != (
+                    metadata.st_dev,
+                    metadata.st_ino,
+                ):
                     raise _Rejected("tracked file changed during validation")
                 digest = hashlib.sha1(b"blob " + str(opened.st_size).encode("ascii") + b"\0")
                 for chunk in iter(lambda: stream.read(1024 * 1024), b""):
@@ -199,7 +262,9 @@ def normalize_baseline(root, base_commit):
         if not isinstance(os.fspath(root), str) or not os.fspath(root):
             raise _Rejected("root must be a nonempty filesystem path")
         root = Path(root).absolute()
-        if not root.is_dir() or any(location.is_symlink() for location in (root,) + tuple(root.parents)):
+        if not root.is_dir() or any(
+            location.is_symlink() for location in (root,) + tuple(root.parents)
+        ):
             raise _Rejected("root must be a non-symlink directory")
         root = root.resolve()
         if (root / ".git").is_symlink() or not (root / ".git").is_dir():
@@ -237,8 +302,12 @@ def normalize_baseline(root, base_commit):
         _clean(repository, base_entries)
         _validate_checkout(repository, base_entries)
         return {
-            "status": "passed", "base_commit": base, "before_head": before,
-            "after_head": after, "base_tree": base_tree, "after_tree": after_tree,
+            "status": "passed",
+            "base_commit": base,
+            "before_head": before,
+            "after_head": after,
+            "base_tree": base_tree,
+            "after_tree": after_tree,
             "mode_changes": changes,
         }
     except _Rejected as error:

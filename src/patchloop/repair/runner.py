@@ -63,7 +63,9 @@ class RepairRunner:
             self.artifacts.event("execution_error", error=error)
 
         patch_hash = self.artifacts.write_patch(patch)
-        execution = execution or RunResult(run_id=self.task.task_id, stop_reason="error", error=error)
+        execution = execution or RunResult(
+            run_id=self.task.task_id, stop_reason="error", error=error
+        )
         if error:
             validation = ValidationResult(
                 status="inconclusive",
@@ -98,9 +100,19 @@ class RepairRunner:
         )
         result = RepairResult(
             task_id=self.task.task_id,
-            execution_status="interrupted" if interruption is not None else "error" if error else "completed" if execution.finished else "interrupted",
+            execution_status="interrupted"
+            if interruption is not None
+            else "error"
+            if error
+            else "completed"
+            if execution.finished
+            else "interrupted",
             validation_status=validation.status,
-            stop_reason="interrupted" if interruption is not None else "error" if error else execution.stop_reason,
+            stop_reason="interrupted"
+            if interruption is not None
+            else "error"
+            if error
+            else execution.stop_reason,
             patch=patch,
             validation=validation,
             artifacts_dir=self.artifacts.root,

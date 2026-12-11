@@ -4,7 +4,8 @@ const MAX_COMMAND_LENGTH = 64 * 1024
 function pythonArgument(command) {
   const prefix = /^[ \t]*python(?:3(?:\.[0-9]+)?)?[ \t]+-c[ \t]+/.exec(command)
   if (!prefix || prefix[0].length === command.length) return null
-  let quote = '', code = ''
+  let quote = '',
+    code = ''
   for (let i = prefix[0].length; i < command.length; i++) {
     const char = command[i]
     if (quote === "'") {
@@ -30,7 +31,18 @@ function pythonArgument(command) {
   return quote ? null : code
 }
 
-const PYTHON_ESCAPES = { '\\': '\\', "'": "'", '"': '"', a: '\x07', b: '\b', f: '\f', n: '\n', r: '\r', t: '\t', v: '\v' }
+const PYTHON_ESCAPES = {
+  '\\': '\\',
+  "'": "'",
+  '"': '"',
+  a: '\x07',
+  b: '\b',
+  f: '\f',
+  n: '\n',
+  r: '\r',
+  t: '\t',
+  v: '\v',
+}
 
 // Only exec(one ordinary quoted string). Unsupported literals retain all Python.
 function execSource(code) {
@@ -67,7 +79,10 @@ function execSource(code) {
 /** Display-only decoding. The caller retains the original command for execution. */
 export function describeVerificationCommand(command) {
   const fallback = { language: 'bash', code: command, extracted: false }
-  if (typeof command !== 'string' || command.length > MAX_COMMAND_LENGTH || command.includes('\0')) return fallback
+  if (typeof command !== 'string' || command.length > MAX_COMMAND_LENGTH || command.includes('\0'))
+    return fallback
   const code = pythonArgument(command)
-  return code === null ? fallback : { language: 'python', code: execSource(code) ?? code, extracted: true }
+  return code === null
+    ? fallback
+    : { language: 'python', code: execSource(code) ?? code, extracted: true }
 }

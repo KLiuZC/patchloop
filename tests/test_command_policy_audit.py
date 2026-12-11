@@ -23,37 +23,98 @@ def write_events(path, events):
 
 
 def corpus(tmp_path, calls, turns=1):
-    instance = {"instance_id": "example__repo-1", "repo": "pydata/xarray",
-                "base_commit": "a" * 40, "image_id": "sha256:fake", "image": "example:latest"}
-    settings = {"provider": "fake", "model": "fake", "budget_reminders": False, "explicit_finish": False}
+    instance = {
+        "instance_id": "example__repo-1",
+        "repo": "pydata/xarray",
+        "base_commit": "a" * 40,
+        "image_id": "sha256:fake",
+        "image": "example:latest",
+    }
+    settings = {
+        "provider": "fake",
+        "model": "fake",
+        "budget_reminders": False,
+        "explicit_finish": False,
+    }
     environment_policy = {"version": "swebench-isolation-v1", "hidden_paths": ["/root/.cache"]}
-    plan = {"instances": [instance], "runs": [{"run_id": "example-run", "group": "base", **settings}],
-            "settings": {"max_turns": 40, "command_timeout_seconds": 180, "mode": "agent"},
-            "environment_policy": environment_policy}
+    plan = {
+        "instances": [instance],
+        "runs": [{"run_id": "example-run", "group": "base", **settings}],
+        "settings": {"max_turns": 40, "command_timeout_seconds": 180, "mode": "agent"},
+        "environment_policy": environment_policy,
+    }
     root = tmp_path / "results"
     run = root / "example-run"
-    write_json(run / "run_config.json", {"config": {
-        **settings, "instance_ids": [instance["instance_id"]], "max_turns": 40, "timeout": 180,
-        "mode": "agent", "platform": "linux/amd64", "environment_policy": environment_policy,
-    }})
-    write_json(run / "summary.json", {"run_id": "example-run", **settings, "mode": "agent", "instances": 1, "results": [
-        {"instance_id": instance["instance_id"], "resolved": False, "turns": turns, "mode": "agent"},
-    ]})
-    write_json(run / "environment" / f"{instance['instance_id']}.json", {
-        "instance_id": instance["instance_id"], "base_commit": instance["base_commit"],
-        "image": {"id": instance["image_id"], "requested": instance["image"], "platform": "linux/amd64"},
-        "status": "passed", "policy": environment_policy,
-        "checks": {"status": "passed", "imports": {
-            "pytest": {"origin": "/opt/env/lib/python3.10/site-packages/pytest/__init__.py"},
-            "xarray": {"origin": "/testbed/xarray/__init__.py"},
-        }},
-    })
+    write_json(
+        run / "run_config.json",
+        {
+            "config": {
+                **settings,
+                "instance_ids": [instance["instance_id"]],
+                "max_turns": 40,
+                "timeout": 180,
+                "mode": "agent",
+                "platform": "linux/amd64",
+                "environment_policy": environment_policy,
+            }
+        },
+    )
+    write_json(
+        run / "summary.json",
+        {
+            "run_id": "example-run",
+            **settings,
+            "mode": "agent",
+            "instances": 1,
+            "results": [
+                {
+                    "instance_id": instance["instance_id"],
+                    "resolved": False,
+                    "turns": turns,
+                    "mode": "agent",
+                },
+            ],
+        },
+    )
+    write_json(
+        run / "environment" / f"{instance['instance_id']}.json",
+        {
+            "instance_id": instance["instance_id"],
+            "base_commit": instance["base_commit"],
+            "image": {
+                "id": instance["image_id"],
+                "requested": instance["image"],
+                "platform": "linux/amd64",
+            },
+            "status": "passed",
+            "policy": environment_policy,
+            "checks": {
+                "status": "passed",
+                "imports": {
+                    "pytest": {
+                        "origin": "/opt/env/lib/python3.10/site-packages/pytest/__init__.py"
+                    },
+                    "xarray": {"origin": "/testbed/xarray/__init__.py"},
+                },
+            },
+        },
+    )
     events = [
-        {"type": "meta", "workdir": "/testbed", **settings, "image": instance["image_id"],
-         "sandbox": "docker", "task": "Fix the issue in pydata/xarray.", "max_turns": 40,
-         "timeout": 180, "hidden_paths": environment_policy["hidden_paths"]},
-        *({"type": "turn", "turn": turn, "assistant": {"tool_calls": calls}, "tools": []}
-          for turn in range(1, turns + 1)),
+        {
+            "type": "meta",
+            "workdir": "/testbed",
+            **settings,
+            "image": instance["image_id"],
+            "sandbox": "docker",
+            "task": "Fix the issue in pydata/xarray.",
+            "max_turns": 40,
+            "timeout": 180,
+            "hidden_paths": environment_policy["hidden_paths"],
+        },
+        *(
+            {"type": "turn", "turn": turn, "assistant": {"tool_calls": calls}, "tools": []}
+            for turn in range(1, turns + 1)
+        ),
         {"type": "result", "run_id": instance["instance_id"], "turns": turns},
     ]
     path = run / "traj" / f"{instance['instance_id']}.jsonl"
@@ -73,15 +134,20 @@ def test_offline_audit_counts_requests_without_executing_them(tmp_path, monkeypa
 
     audit = load_audit()
     marker = tmp_path / "never-created"
-    root, plan, trajectory = corpus(tmp_path, [
-        operation("allowed", "cat xarray/core/variable.py"),
-        operation("blocked", f"printf touched > {marker}; pip download xarray"),
-        operation("unknown", "python -c 'print(1)'", key="command"),
-        operation("finished", "done", name="finish", key="summary"),
-    ])
+    root, plan, trajectory = corpus(
+        tmp_path,
+        [
+            operation("allowed", "cat xarray/core/variable.py"),
+            operation("blocked", f"printf touched > {marker}; pip download xarray"),
+            operation("unknown", "python -c 'print(1)'", key="command"),
+            operation("finished", "done", name="finish", key="summary"),
+        ],
+    )
     before = trajectory.read_bytes()
+
     def forbidden(*args, **kwargs):
         raise AssertionError("offline analysis must not execute commands or use network")
+
     monkeypatch.setattr(subprocess, "run", forbidden)
     monkeypatch.setattr(subprocess, "Popen", forbidden)
     monkeypatch.setattr(os, "system", forbidden)
@@ -103,10 +169,22 @@ def test_blank_lines_do_not_change_evidence_line_numbers(tmp_path):
     assert report["records"][0]["line"] == 3
 
 
-@pytest.mark.parametrize("damage", [
-    "deleted", "duplicated", "reordered", "renumbered", "terminal_count", "summary_count",
-    "missing_turn", "missing_terminal_count", "missing_summary_count", "boolean_turn", "float_count",
-])
+@pytest.mark.parametrize(
+    "damage",
+    [
+        "deleted",
+        "duplicated",
+        "reordered",
+        "renumbered",
+        "terminal_count",
+        "summary_count",
+        "missing_turn",
+        "missing_terminal_count",
+        "missing_summary_count",
+        "boolean_turn",
+        "float_count",
+    ],
+)
 def test_turn_sequence_and_counts_must_agree(tmp_path, damage):
     root, plan, trajectory = corpus(tmp_path, [operation("allowed", "git diff")], turns=3)
     events = [json.loads(line) for line in trajectory.read_text().splitlines()]
@@ -146,40 +224,43 @@ def test_zero_turn_attempt_is_retained(tmp_path):
     assert report["totals"]["bash_requests"] == 0
 
 
-@pytest.mark.parametrize(("source", "field", "value"), [
-    ("terminal", "run_id", "example__repo-2"),
-    ("terminal", "run_id", None),
-    ("meta", "image", "sha256:other"),
-    ("meta", "provider", "other"),
-    ("meta", "model", "other"),
-    ("meta", "max_turns", 41),
-    ("meta", "timeout", 181),
-    ("meta", "budget_reminders", True),
-    ("meta", "explicit_finish", True),
-    ("meta", "workdir", "/other"),
-    ("meta", "hidden_paths", []),
-    ("meta", "instance_id", "example__repo-2"),
-    ("meta", "base_commit", "b" * 40),
-    ("meta", "repo", "other/repo"),
-    ("summary", "run_id", "other-run"),
-    ("summary", "instances", 2),
-    ("summary", "budget_reminders", True),
-    ("summary", "mode", "single-shot"),
-    ("summary_result", "mode", "single-shot"),
-    ("config", "instance_ids", ["example__repo-2"]),
-    ("config", "instance_ids", ["example__repo-1", "example__repo-1"]),
-    ("config", "max_turns", 41),
-    ("config", "timeout", 181),
-    ("config", "platform", "linux/arm64"),
-    ("planned", "provider", "other"),
-    ("planned", "model", "other"),
-    ("planned", "budget_reminders", True),
-    ("planned", "explicit_finish", True),
-    ("image", "requested", "other:latest"),
-    ("image", "platform", "linux/arm64"),
-    ("environment_policy", "hidden_paths", []),
-    ("environment_policy", "version", "other"),
-])
+@pytest.mark.parametrize(
+    ("source", "field", "value"),
+    [
+        ("terminal", "run_id", "example__repo-2"),
+        ("terminal", "run_id", None),
+        ("meta", "image", "sha256:other"),
+        ("meta", "provider", "other"),
+        ("meta", "model", "other"),
+        ("meta", "max_turns", 41),
+        ("meta", "timeout", 181),
+        ("meta", "budget_reminders", True),
+        ("meta", "explicit_finish", True),
+        ("meta", "workdir", "/other"),
+        ("meta", "hidden_paths", []),
+        ("meta", "instance_id", "example__repo-2"),
+        ("meta", "base_commit", "b" * 40),
+        ("meta", "repo", "other/repo"),
+        ("summary", "run_id", "other-run"),
+        ("summary", "instances", 2),
+        ("summary", "budget_reminders", True),
+        ("summary", "mode", "single-shot"),
+        ("summary_result", "mode", "single-shot"),
+        ("config", "instance_ids", ["example__repo-2"]),
+        ("config", "instance_ids", ["example__repo-1", "example__repo-1"]),
+        ("config", "max_turns", 41),
+        ("config", "timeout", 181),
+        ("config", "platform", "linux/arm64"),
+        ("planned", "provider", "other"),
+        ("planned", "model", "other"),
+        ("planned", "budget_reminders", True),
+        ("planned", "explicit_finish", True),
+        ("image", "requested", "other:latest"),
+        ("image", "platform", "linux/arm64"),
+        ("environment_policy", "hidden_paths", []),
+        ("environment_policy", "version", "other"),
+    ],
+)
 def test_cross_file_identity_and_settings_must_agree(tmp_path, source, field, value):
     root, plan, trajectory = corpus(tmp_path, [operation("allowed", "git diff")])
     events = [json.loads(line) for line in trajectory.read_text().splitlines()]
@@ -190,12 +271,20 @@ def test_cross_file_identity_and_settings_must_agree(tmp_path, source, field, va
     elif source == "planned":
         plan["runs"][0][field] = value
     else:
-        filename = {"config": "run_config.json", "summary": "summary.json", "summary_result": "summary.json"}
+        filename = {
+            "config": "run_config.json",
+            "summary": "summary.json",
+            "summary_result": "summary.json",
+        }
         path = run / filename.get(source, "environment/example__repo-1.json")
         document = json.loads(path.read_text())
-        target = {"config": document.get("config"), "summary": document,
-                  "summary_result": document.get("results", [None])[0], "image": document.get("image"),
-                  "environment_policy": document.get("policy")}[source]
+        target = {
+            "config": document.get("config"),
+            "summary": document,
+            "summary_result": document.get("results", [None])[0],
+            "image": document.get("image"),
+            "environment_policy": document.get("policy"),
+        }[source]
         target[field] = value
         write_json(path, document)
     with pytest.raises(ValueError):
@@ -243,8 +332,11 @@ def test_historical_trajectory_damage_is_rejected_in_memory(monkeypatch, damage)
                 replacement = target.with_name("pydata__xarray-3993.jsonl")
                 events = read_input(results_root, replacement, hashes, jsonl=True)
             else:
-                position = next(index for index, (_, event) in enumerate(events)
-                                if event.get("type") == "turn" and event["turn"] == 2)
+                position = next(
+                    index
+                    for index, (_, event) in enumerate(events)
+                    if event.get("type") == "turn" and event["turn"] == 2
+                )
                 if damage == "deleted":
                     del events[position]
                 else:
@@ -256,10 +348,19 @@ def test_historical_trajectory_damage_is_rejected_in_memory(monkeypatch, damage)
         audit.build_audit(root, plan, [])
 
 
-@pytest.mark.parametrize("arguments", [
-    "bad JSON", "[]", '{"cmd":null,"command":"pip download xarray"}', '{"cmd":4}', '{}',
-    None, [], {"cmd": "git diff"},
-])
+@pytest.mark.parametrize(
+    "arguments",
+    [
+        "bad JSON",
+        "[]",
+        '{"cmd":null,"command":"pip download xarray"}',
+        '{"cmd":4}',
+        "{}",
+        None,
+        [],
+        {"cmd": "git diff"},
+    ],
+)
 def test_invalid_arguments_stay_in_denominator_but_are_not_classified(tmp_path, arguments):
     invalid = operation("invalid", "unused")
     invalid["function"]["arguments"] = arguments
@@ -271,11 +372,14 @@ def test_invalid_arguments_stay_in_denominator_but_are_not_classified(tmp_path, 
     assert report["totals"]["classifications"] == {"allow": 1, "block": 0, "unknown": 0}
 
 
-@pytest.mark.parametrize("arguments", [
-    '{"cmd":"git diff","cmd":"pip download xarray"}',
-    '{"command":"git diff","command":"pip download xarray"}',
-    '{"cmd":"pip download xarray","extra":NaN}',
-])
+@pytest.mark.parametrize(
+    "arguments",
+    [
+        '{"cmd":"git diff","cmd":"pip download xarray"}',
+        '{"command":"git diff","command":"pip download xarray"}',
+        '{"cmd":"pip download xarray","extra":NaN}',
+    ],
+)
 def test_tool_argument_decoding_matches_the_execution_entry(tmp_path, arguments):
     from types import SimpleNamespace
     from patchloop.loop import _execute
@@ -293,10 +397,21 @@ def test_tool_argument_decoding_matches_the_execution_entry(tmp_path, arguments)
     assert report["totals"]["classifications"]["block"] == 1
 
 
-@pytest.mark.parametrize("damage", [
-    "empty_imports", "missing_pytest", "missing_target", "missing_origin", "null_origin",
-    "relative_origin", "external_target", "import_error", "failed_checks", "missing_status",
-])
+@pytest.mark.parametrize(
+    "damage",
+    [
+        "empty_imports",
+        "missing_pytest",
+        "missing_target",
+        "missing_origin",
+        "null_origin",
+        "relative_origin",
+        "external_target",
+        "import_error",
+        "failed_checks",
+        "missing_status",
+    ],
+)
 def test_incomplete_preflight_evidence_is_not_a_new_context(tmp_path, damage):
     root, plan, _ = corpus(tmp_path, [])
     path = root / "example-run/environment/example__repo-1.json"
@@ -309,7 +424,9 @@ def test_incomplete_preflight_evidence_is_not_a_new_context(tmp_path, damage):
     elif damage == "missing_origin":
         del checks["imports"]["pytest"]["origin"]
     elif damage in {"null_origin", "relative_origin"}:
-        checks["imports"]["pytest"]["origin"] = None if damage == "null_origin" else "pytest/__init__.py"
+        checks["imports"]["pytest"]["origin"] = (
+            None if damage == "null_origin" else "pytest/__init__.py"
+        )
     elif damage == "external_target":
         checks["imports"]["xarray"]["origin"] = "/testbed/../other/xarray/__init__.py"
     elif damage == "import_error":
@@ -355,13 +472,28 @@ def test_summary_policy_accepts_matching_record_formats(tmp_path, summary_policy
     assert len(load_audit().build_audit(root, plan, [])["attempts"]) == 1
 
 
-@pytest.mark.parametrize("config_policy,summary_policy,meta_policy,valid", [
-    (None, "enforce", {"mode": "off"}, False),
-    ({"mode": "off"}, {"mode": "off", "policy_version": "v3"}, {"mode": "off", "policy_version": "v2"}, False),
-    (None, "off", {"mode": "off"}, True),
-    ({"mode": "off"}, {"mode": "off", "policy_version": "v3"}, {"mode": "off", "policy_version": "v3"}, True),
-])
-def test_missing_policy_fields_do_not_break_cross_source_comparisons(tmp_path, config_policy, summary_policy, meta_policy, valid):
+@pytest.mark.parametrize(
+    "config_policy,summary_policy,meta_policy,valid",
+    [
+        (None, "enforce", {"mode": "off"}, False),
+        (
+            {"mode": "off"},
+            {"mode": "off", "policy_version": "v3"},
+            {"mode": "off", "policy_version": "v2"},
+            False,
+        ),
+        (None, "off", {"mode": "off"}, True),
+        (
+            {"mode": "off"},
+            {"mode": "off", "policy_version": "v3"},
+            {"mode": "off", "policy_version": "v3"},
+            True,
+        ),
+    ],
+)
+def test_missing_policy_fields_do_not_break_cross_source_comparisons(
+    tmp_path, config_policy, summary_policy, meta_policy, valid
+):
     root, plan, trajectory = corpus(tmp_path, [])
     if config_policy is not None:
         path = root / "example-run/run_config.json"
@@ -382,7 +514,9 @@ def test_missing_policy_fields_do_not_break_cross_source_comparisons(tmp_path, c
             load_audit().build_audit(root, plan, [])
 
 
-@pytest.mark.parametrize("event", [None, [], "turn", {}, {"type": "other"}, {"type": "meta"}, {"type": "result"}])
+@pytest.mark.parametrize(
+    "event", [None, [], "turn", {}, {"type": "other"}, {"type": "meta"}, {"type": "result"}]
+)
 def test_invalid_or_extra_events_fail_closed(tmp_path, event):
     root, plan, trajectory = corpus(tmp_path, [operation("allowed", "git diff")])
     events = [json.loads(line) for line in trajectory.read_text().splitlines()]
@@ -392,12 +526,21 @@ def test_invalid_or_extra_events_fail_closed(tmp_path, event):
         load_audit().build_audit(root, plan, [])
 
 
-@pytest.mark.parametrize(("field", "value"), [
-    ("assistant", None), ("assistant", []), ("tools", None), ("tools", {}),
-    ("tool_calls", {}), ("tool_calls", False), ("tool_calls", ""), ("tool_calls", [None]),
-    ("tool_calls", [{"id": "bad", "function": None}]),
-    ("tool_calls", [{"id": None, "function": {"name": "bash", "arguments": "{}"}}]),
-])
+@pytest.mark.parametrize(
+    ("field", "value"),
+    [
+        ("assistant", None),
+        ("assistant", []),
+        ("tools", None),
+        ("tools", {}),
+        ("tool_calls", {}),
+        ("tool_calls", False),
+        ("tool_calls", ""),
+        ("tool_calls", [None]),
+        ("tool_calls", [{"id": "bad", "function": None}]),
+        ("tool_calls", [{"id": None, "function": {"name": "bash", "arguments": "{}"}}]),
+    ],
+)
 def test_malformed_tool_containers_cannot_hide_requests(tmp_path, field, value):
     root, plan, trajectory = corpus(tmp_path, [operation("allowed", "git diff")])
     events = [json.loads(line) for line in trajectory.read_text().splitlines()]
@@ -408,10 +551,13 @@ def test_malformed_tool_containers_cannot_hide_requests(tmp_path, field, value):
         load_audit().build_audit(root, plan, [])
 
 
-@pytest.mark.parametrize("raw", [
-    '{"type":"turn","turn":1,"assistant":{"tool_calls":[],"tool_calls":null},"tools":[]}',
-    '{"type":"turn","turn":1,"assistant":{"tool_calls":[]},"tools":[],"seconds":NaN}',
-])
+@pytest.mark.parametrize(
+    "raw",
+    [
+        '{"type":"turn","turn":1,"assistant":{"tool_calls":[],"tool_calls":null},"tools":[]}',
+        '{"type":"turn","turn":1,"assistant":{"tool_calls":[]},"tools":[],"seconds":NaN}',
+    ],
+)
 def test_ambiguous_saved_json_fails_closed(tmp_path, raw):
     root, plan, trajectory = corpus(tmp_path, [])
     lines = trajectory.read_text().splitlines()
@@ -423,8 +569,15 @@ def test_ambiguous_saved_json_fails_closed(tmp_path, raw):
 def test_auxiliary_events_and_absent_tool_results_remain_auditable(tmp_path):
     root, plan, trajectory = corpus(tmp_path, [operation("allowed", "git diff")])
     events = [json.loads(line) for line in trajectory.read_text().splitlines()]
-    events.insert(1, {"type": "budget_reminder", "turn": 1, "remaining": 40,
-                      "message": {"role": "user", "content": "40 calls remain"}})
+    events.insert(
+        1,
+        {
+            "type": "budget_reminder",
+            "turn": 1,
+            "remaining": 40,
+            "message": {"role": "user", "content": "40 calls remain"},
+        },
+    )
     del events[2]["tools"]
     write_events(trajectory, events)
     report = load_audit().build_audit(root, plan, [])
@@ -436,8 +589,15 @@ def test_auxiliary_events_and_absent_tool_results_remain_auditable(tmp_path):
 def test_auxiliary_events_must_reference_the_next_turn(tmp_path, turn):
     root, plan, trajectory = corpus(tmp_path, [])
     events = [json.loads(line) for line in trajectory.read_text().splitlines()]
-    events.insert(1, {"type": "budget_reminder", "turn": turn, "remaining": 40,
-                      "message": {"role": "user", "content": "40 calls remain"}})
+    events.insert(
+        1,
+        {
+            "type": "budget_reminder",
+            "turn": turn,
+            "remaining": 40,
+            "message": {"role": "user", "content": "40 calls remain"},
+        },
+    )
     write_events(trajectory, events)
     with pytest.raises(ValueError, match="turn"):
         load_audit().build_audit(root, plan, [])
@@ -462,7 +622,9 @@ def test_absent_optional_tool_fields_remain_auditable(tmp_path, field):
     assert report["totals"]["bash_requests"] == 0
 
 
-@pytest.mark.parametrize("filename", ["summary.json", "run_config.json", "environment/example__repo-1.json"])
+@pytest.mark.parametrize(
+    "filename", ["summary.json", "run_config.json", "environment/example__repo-1.json"]
+)
 def test_cli_rejects_non_object_documents_without_report(tmp_path, filename, capsys):
     root, plan, trajectory = corpus(tmp_path, [])
     write_json(trajectory.parents[1] / filename, [])
@@ -471,14 +633,26 @@ def test_cli_rejects_non_object_documents_without_report(tmp_path, filename, cap
     write_json(cases_path, {"cases": []})
     destination = tmp_path / "audit.json"
     with pytest.raises(SystemExit) as error:
-        load_audit().main(["--results-root", str(root), "--plan", str(plan_path),
-                           "--cases", str(cases_path), "--output", str(destination)])
+        load_audit().main(
+            [
+                "--results-root",
+                str(root),
+                "--plan",
+                str(plan_path),
+                "--cases",
+                str(cases_path),
+                "--output",
+                str(destination),
+            ]
+        )
     assert error.value.code == 2
     assert "Offline audit failed:" in capsys.readouterr().err
     assert not destination.exists()
 
 
-@pytest.mark.parametrize("damage", ["missing", "incomplete", "broken_json", "mismatched_output", "duplicate_call"])
+@pytest.mark.parametrize(
+    "damage", ["missing", "incomplete", "broken_json", "mismatched_output", "duplicate_call"]
+)
 def test_missing_or_corrupted_trajectories_are_not_silently_excluded(tmp_path, damage):
     root, plan, trajectory = corpus(tmp_path, [operation("operation", "git diff")])
     events = [json.loads(line) for line in trajectory.read_text().splitlines()]
@@ -490,7 +664,14 @@ def test_missing_or_corrupted_trajectories_are_not_silently_excluded(tmp_path, d
         trajectory.write_text("not json\n")
     else:
         if damage == "mismatched_output":
-            events[1]["tools"] = [{"id": "operation", "name": "bash", "arguments": '{"cmd":"different"}', "output": ""}]
+            events[1]["tools"] = [
+                {
+                    "id": "operation",
+                    "name": "bash",
+                    "arguments": '{"cmd":"different"}',
+                    "output": "",
+                }
+            ]
         else:
             events[1]["assistant"]["tool_calls"] *= 2
         trajectory.write_text("\n".join(json.dumps(event) for event in events))
@@ -499,7 +680,9 @@ def test_missing_or_corrupted_trajectories_are_not_silently_excluded(tmp_path, d
 
 
 def test_duplicate_commands_keep_occurrences_and_development_overlap(tmp_path):
-    root, plan, _ = corpus(tmp_path, [operation("first", "git diff"), operation("second", "git diff")])
+    root, plan, _ = corpus(
+        tmp_path, [operation("first", "git diff"), operation("second", "git diff")]
+    )
     audit = load_audit()
     cases = [{"id": "sample", "cmd": "git diff"}]
     first = audit.build_audit(root, plan, cases)

@@ -24,7 +24,9 @@ class SWEbenchTask:
     verification_command: str = "pytest -q"
 
     @classmethod
-    def from_instance(cls, instance: dict[str, Any], verification_command: str = "pytest -q") -> "SWEbenchTask":
+    def from_instance(
+        cls, instance: dict[str, Any], verification_command: str = "pytest -q"
+    ) -> "SWEbenchTask":
         image = str(instance.get("image") or "").strip()
         if not image:
             raise ValueError(f"instance has no image: {instance.get('instance_id')}")
@@ -76,8 +78,12 @@ class SWEbenchRepairRunner:
 
     def _runner(self, *, isolated: bool = False) -> DockerRunner:
         if isolated:
-            return solver_runner(self.image_info["id"], workdir=self.task.workdir,
-                                 platform=self.platform, memory=self.memory)
+            return solver_runner(
+                self.image_info["id"],
+                workdir=self.task.workdir,
+                platform=self.platform,
+                memory=self.memory,
+            )
         return DockerRunner(
             self.image_info["id"],
             workdir=self.task.workdir,
@@ -98,10 +104,14 @@ class SWEbenchRepairRunner:
             timeout=60,
         )
         if checkout.exit_code != 0:
-            raise RuntimeError(f"could not checkout base commit: {self.task.base_commit}\n{checkout.output}")
+            raise RuntimeError(
+                f"could not checkout base commit: {self.task.base_commit}\n{checkout.output}"
+            )
         actual = runner.run("git rev-parse HEAD", timeout=30).strip()
         if actual != self.task.base_commit:
-            raise RuntimeError(f"base commit mismatch after checkout: expected {self.task.base_commit}, got {actual}")
+            raise RuntimeError(
+                f"base commit mismatch after checkout: expected {self.task.base_commit}, got {actual}"
+            )
 
     def _run_profile(self, runner: DockerRunner) -> tuple[str, int]:
         result = runner.run_result(self.task.verification_command, timeout=180)
@@ -119,16 +129,24 @@ class SWEbenchRepairRunner:
         self.artifacts.require_empty()
         started = time.time()
         self.artifacts.write_task(self.task)
-        self.artifacts.event("run_started", instance_id=self.task.instance_id, base_commit=self.task.base_commit)
+        self.artifacts.event(
+            "run_started", instance_id=self.task.instance_id, base_commit=self.task.base_commit
+        )
         patch = ""
         execution = None
         error = ""
         try:
             self.image_info = inspect_image(self.task.image)
             with self._runner(isolated=True) as runner:
-                prepare_swebench_environment(runner, self.task.to_dict(),
-                                            self.artifacts.root / "environment.json", self.image_info)
-                self.artifacts.event("workspace_ready", image=self.task.image, workdir=self.task.workdir)
+                prepare_swebench_environment(
+                    runner,
+                    self.task.to_dict(),
+                    self.artifacts.root / "environment.json",
+                    self.image_info,
+                )
+                self.artifacts.event(
+                    "workspace_ready", image=self.task.image, workdir=self.task.workdir
+                )
                 execution = run(
                     self.task.prompt,
                     llm,
@@ -153,12 +171,16 @@ class SWEbenchRepairRunner:
             error = f"{type(exc).__name__}: {exc}"
             self.artifacts.event("execution_error", error=error)
 
-        execution = execution or RunResult(run_id=self.task.instance_id, stop_reason="error", error=error)
+        execution = execution or RunResult(
+            run_id=self.task.instance_id, stop_reason="error", error=error
+        )
         patch_hash = self.artifacts.write_patch(patch)
         baseline = None
         validation = ValidationResult(
-            status="inconclusive", profile_id="swebench",
-            command=self.task.verification_command, base_sha=self.task.base_commit,
+            status="inconclusive",
+            profile_id="swebench",
+            command=self.task.verification_command,
+            base_sha=self.task.base_commit,
             patch_sha256=patch_hash or None,
         )
         if error:
@@ -175,18 +197,27 @@ class SWEbenchRepairRunner:
                 validation.error = f"{type(exc).__name__}: {exc}"
                 if baseline is None:
                     validation.baseline = BaselineResult(
-                        status="error", profile_id="swebench", command=self.task.verification_command,
-                        base_sha=self.task.base_commit, error=validation.error,
+                        status="error",
+                        profile_id="swebench",
+                        command=self.task.verification_command,
+                        base_sha=self.task.base_commit,
+                        error=validation.error,
                     )
                 else:
                     validation.candidate_status = "inconclusive"
                     validation.candidate_error = validation.error
                 self.artifacts.event("validation_error", error=validation.error)
         self.artifacts.write_validation(validation)
-        self.artifacts.event("validation_finished", status=validation.status, exit_code=validation.exit_code)
+        self.artifacts.event(
+            "validation_finished", status=validation.status, exit_code=validation.exit_code
+        )
         result = RepairResult(
             task_id=self.task.instance_id,
-            execution_status="error" if error else "completed" if execution.finished else "interrupted",
+            execution_status="error"
+            if error
+            else "completed"
+            if execution.finished
+            else "interrupted",
             validation_status=validation.status,
             stop_reason="error" if error else execution.stop_reason,
             patch=patch,
@@ -201,7 +232,11 @@ class SWEbenchRepairRunner:
             seconds=round(time.time() - started, 1),
         )
         self.artifacts.write_summary(result.to_dict())
-        self.artifacts.event("run_finished", execution_status=result.execution_status, validation_status=result.validation_status)
+        self.artifacts.event(
+            "run_finished",
+            execution_status=result.execution_status,
+            validation_status=result.validation_status,
+        )
         return result
 
     def _clean_verification(self) -> BaselineResult:

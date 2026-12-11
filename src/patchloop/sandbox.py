@@ -24,6 +24,7 @@ class CommandResult:
             return self.output + f"\n[exit code {self.exit_code}]"
         return self.output
 
+
 _IGNORED_PATHS = (
     ":(exclude,glob)**/__pycache__/**",
     ":(exclude,glob)**/*.pyc",
@@ -139,8 +140,11 @@ class DockerRunner:
         self.network = network
         self.local_only = local_only
         for path in hidden_paths:
-            if (not path.startswith("/") or path == "/" or
-                    any(part in path for part in (":", ",", "..", "\x00"))):
+            if (
+                not path.startswith("/")
+                or path == "/"
+                or any(part in path for part in (":", ",", "..", "\x00"))
+            ):
                 raise ValueError("hidden paths must be absolute container directories")
             if workdir == path or workdir.startswith(path.rstrip("/") + "/"):
                 raise ValueError("cannot hide the working directory")
@@ -153,17 +157,29 @@ class DockerRunner:
         return "Linux Docker container"
 
     def describe(self) -> dict:
-        return {"sandbox": "docker", "image": self.image, "workdir": self.workdir, "container": self.name,
-                "hidden_paths": list(self.hidden_paths)}
+        return {
+            "sandbox": "docker",
+            "image": self.image,
+            "workdir": self.workdir,
+            "container": self.name,
+            "hidden_paths": list(self.hidden_paths),
+        }
 
     def start(self) -> "DockerRunner":
         cmd = [
-            "docker", "run", "-d",
-            "--name", self.name,
-            "--network", self.network,
-            "--memory", self.memory,
-            "--cpus", str(self.cpus),
-            "--workdir", self.workdir,
+            "docker",
+            "run",
+            "-d",
+            "--name",
+            self.name,
+            "--network",
+            self.network,
+            "--memory",
+            self.memory,
+            "--cpus",
+            str(self.cpus),
+            "--workdir",
+            self.workdir,
         ]
         if self.platform:
             cmd += ["--platform", self.platform]
@@ -184,7 +200,9 @@ class DockerRunner:
         self._started = True
         # the repository may be owned by a different uid than the one running git
         try:
-            initialized = self._exec(["git", "config", "--global", "--add", "safe.directory", "*"], timeout=30)
+            initialized = self._exec(
+                ["git", "config", "--global", "--add", "safe.directory", "*"], timeout=30
+            )
             if initialized.returncode != 0:
                 raise RuntimeError(f"container initialization failed: {self.name}")
         except BaseException:
@@ -194,14 +212,27 @@ class DockerRunner:
 
     def close(self) -> None:
         if self._started:
-            removed = subprocess.run(["docker", "rm", "-f", self.name], capture_output=True, text=True)
+            removed = subprocess.run(
+                ["docker", "rm", "-f", self.name], capture_output=True, text=True
+            )
             if removed.returncode != 0:
-                checked = subprocess.run(["docker", "inspect", "--type", "container", self.name], capture_output=True, text=True)
-                absent = {f"{prefix}: no such {kind}: {self.name}" for prefix in ("error", "error response from daemon")
-                          for kind in ("container", "object")}
-                missing = checked.returncode == 1 and any(line.strip().lower() in absent for line in checked.stderr.splitlines())
+                checked = subprocess.run(
+                    ["docker", "inspect", "--type", "container", self.name],
+                    capture_output=True,
+                    text=True,
+                )
+                absent = {
+                    f"{prefix}: no such {kind}: {self.name}"
+                    for prefix in ("error", "error response from daemon")
+                    for kind in ("container", "object")
+                }
+                missing = checked.returncode == 1 and any(
+                    line.strip().lower() in absent for line in checked.stderr.splitlines()
+                )
                 if not missing:
-                    raise RuntimeError(f"container cleanup failed: {self.name}; {removed.stderr.strip()}")
+                    raise RuntimeError(
+                        f"container cleanup failed: {self.name}; {removed.stderr.strip()}"
+                    )
             self._started = False
 
     def __enter__(self) -> "DockerRunner":
@@ -216,12 +247,24 @@ class DockerRunner:
     def run_result(self, cmd: str, timeout: int) -> CommandResult:
         if not self._started:
             raise RuntimeError("container is not running; call start() first")
-        proc = self._exec(["timeout", "-s", "KILL", str(timeout), "bash", "-lc", cmd], timeout=timeout + 15)
+        proc = self._exec(
+            ["timeout", "-s", "KILL", str(timeout), "bash", "-lc", cmd], timeout=timeout + 15
+        )
         return CommandResult(proc.stdout, proc.returncode, timed_out=proc.returncode in (124, 137))
 
     def put(self, path: str, content: str) -> None:
         proc = subprocess.run(
-            ["docker", "exec", "-i", "-w", self.workdir, self.name, "bash", "-c", f"cat > {shlex.quote(path)}"],
+            [
+                "docker",
+                "exec",
+                "-i",
+                "-w",
+                self.workdir,
+                self.name,
+                "bash",
+                "-c",
+                f"cat > {shlex.quote(path)}",
+            ],
             input=content,
             text=True,
             capture_output=True,
@@ -235,7 +278,9 @@ class DockerRunner:
 
         return _collect_patch(git)
 
-    def _exec(self, argv: list[str], timeout: int, merge: bool = True) -> subprocess.CompletedProcess:
+    def _exec(
+        self, argv: list[str], timeout: int, merge: bool = True
+    ) -> subprocess.CompletedProcess:
         proc = subprocess.Popen(
             ["docker", "exec", "-w", self.workdir, self.name, *argv],
             stdout=subprocess.PIPE,

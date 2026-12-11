@@ -18,11 +18,19 @@ def client(tmp_path):
 
 
 def add_task(client, number, *, status="queued", seconds=None):
-    created = datetime(2026, 10, 7, tzinfo=timezone.utc) + timedelta(seconds=number if seconds is None else seconds)
+    created = datetime(2026, 10, 7, tzinfo=timezone.utc) + timedelta(
+        seconds=number if seconds is None else seconds
+    )
     task = TaskRecord(
-        task_id=UUID(int=number), repo_path="/example/repo", workdir=".", base_sha="a" * 40,
-        goal=f"修复任务 {number}", verification_command="pytest -q", status=status,
-        created_at=created, updated_at=created,
+        task_id=UUID(int=number),
+        repo_path="/example/repo",
+        workdir=".",
+        base_sha="a" * 40,
+        goal=f"修复任务 {number}",
+        verification_command="pytest -q",
+        status=status,
+        created_at=created,
+        updated_at=created,
     )
     client.app.state.task_store.create(task)
     return str(task.task_id)
@@ -67,8 +75,13 @@ def test_legacy_timestamp_migration_preserves_records_and_corrects_order(client)
     newer = add_task(client, 2)
     db_path = client.app.state.task_store.path
     with sqlite3.connect(db_path) as db:
-        db.execute("UPDATE tasks SET created_at = ? WHERE task_id = ?", ("2026-10-07T00:00:00Z", older))
-        db.execute("UPDATE tasks SET created_at = ? WHERE task_id = ?", ("2026-10-07T00:00:00.1+00:00", newer))
+        db.execute(
+            "UPDATE tasks SET created_at = ? WHERE task_id = ?", ("2026-10-07T00:00:00Z", older)
+        )
+        db.execute(
+            "UPDATE tasks SET created_at = ? WHERE task_id = ?",
+            ("2026-10-07T00:00:00.1+00:00", newer),
+        )
         db.execute("PRAGMA user_version=3")
     before = {task_id: client.get(f"/tasks/{task_id}").json() for task_id in (older, newer)}
     with TestClient(create_app(db_path)) as restarted:
@@ -106,20 +119,30 @@ def test_filter_cannot_change_mid_pagination_but_anchor_status_can(client):
     assert client.get("/tasks", params={"cursor": cursor}).status_code == 422
     assert client.get("/tasks", params={"cursor": cursor, "status": "completed"}).status_code == 422
     with sqlite3.connect(client.app.state.task_store.path) as db:
-        db.execute("UPDATE tasks SET status = 'completed' WHERE task_id = ?", (first["items"][0]["task_id"],))
+        db.execute(
+            "UPDATE tasks SET status = 'completed' WHERE task_id = ?",
+            (first["items"][0]["task_id"],),
+        )
     second = client.get("/tasks", params={"cursor": cursor, "status": "queued"})
     assert second.status_code == 200
-    assert [item["task_id"] for item in second.json()["items"]] == [str(UUID(int=2)), str(UUID(int=1))]
+    assert [item["task_id"] for item in second.json()["items"]] == [
+        str(UUID(int=2)),
+        str(UUID(int=1)),
+    ]
 
 
 def test_list_avoids_large_result_payloads_and_preserves_database(client, monkeypatch):
     task_id = add_task(client, 1, status="completed")
     store = client.app.state.task_store
     with sqlite3.connect(store.path) as db:
-        db.execute("UPDATE tasks SET validation_status = 'failed', result_json = ? WHERE task_id = ?",
-                   (json.dumps({"patch": "x" * 200000}), task_id))
+        db.execute(
+            "UPDATE tasks SET validation_status = 'failed', result_json = ? WHERE task_id = ?",
+            (json.dumps({"patch": "x" * 200000}), task_id),
+        )
         before = list(db.iterdump())
-    monkeypatch.setattr(store, "_decode", lambda *args: pytest.fail("list must not decode full task records"))
+    monkeypatch.setattr(
+        store, "_decode", lambda *args: pytest.fail("list must not decode full task records")
+    )
     monkeypatch.setattr(store, "claim", lambda *args: pytest.fail("list must not execute tasks"))
     response = client.get("/tasks")
     assert response.status_code == 200
@@ -141,20 +164,39 @@ def test_existing_cursor_survives_api_restart(client):
         assert len(response.json()["items"]) == 2
 
 
-@pytest.mark.parametrize("params", [
-    {"limit": 0}, {"limit": -1}, {"limit": 101}, {"limit": "invalid"},
-    {"status": "passed"}, {"cursor": ""}, {"cursor": "!invalid!"}, {"cursor": "x" * 513},
-])
+@pytest.mark.parametrize(
+    "params",
+    [
+        {"limit": 0},
+        {"limit": -1},
+        {"limit": 101},
+        {"limit": "invalid"},
+        {"status": "passed"},
+        {"cursor": ""},
+        {"cursor": "!invalid!"},
+        {"cursor": "x" * 513},
+    ],
+)
 def test_invalid_query_parameters_are_rejected(client, params):
     assert client.get("/tasks", params=params).status_code == 422
 
 
-@pytest.mark.parametrize("payload", [
-    [], {}, {"version": 2, "created_at": "2026-10-07T00:00:00Z", "task_id": str(UUID(int=1)), "status": None},
-    {"created_at": "not-a-date", "task_id": str(UUID(int=1)), "status": None},
-    {"created_at": "2026-10-07T00:00:00", "task_id": str(UUID(int=1)), "status": None},
-    {"created_at": "2026-10-07T00:00:00Z", "task_id": "invalid", "status": None},
-])
+@pytest.mark.parametrize(
+    "payload",
+    [
+        [],
+        {},
+        {
+            "version": 2,
+            "created_at": "2026-10-07T00:00:00Z",
+            "task_id": str(UUID(int=1)),
+            "status": None,
+        },
+        {"created_at": "not-a-date", "task_id": str(UUID(int=1)), "status": None},
+        {"created_at": "2026-10-07T00:00:00", "task_id": str(UUID(int=1)), "status": None},
+        {"created_at": "2026-10-07T00:00:00Z", "task_id": "invalid", "status": None},
+    ],
+)
 def test_malformed_cursor_payload_is_rejected(client, payload):
     cursor = base64.urlsafe_b64encode(json.dumps(payload).encode()).decode()
     assert client.get("/tasks", params={"cursor": cursor}).status_code == 422

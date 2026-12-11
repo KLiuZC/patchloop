@@ -15,7 +15,14 @@ from rich.table import Table
 from .eval import DEFAULT_DATASET, evaluate, load_instances, read_id_file
 from .llm import LLM, PROVIDERS
 from .loop import run
-from .repair import Limits, RepairRunner, RepairTask, SWEbenchRepairRunner, SWEbenchTask, VerificationProfile
+from .repair import (
+    Limits,
+    RepairRunner,
+    RepairTask,
+    SWEbenchRepairRunner,
+    SWEbenchTask,
+    VerificationProfile,
+)
 from .repair.judge import judge_repair
 from .sandbox import DockerRunner, LocalRunner
 from .subset import DEFAULT_REPOS, DIFFICULTY_MIX, breakdown, select_subset, write_subset
@@ -32,7 +39,9 @@ def main() -> None:
 
 @app.command("serve")
 def serve_command(
-    db: Path = typer.Option(Path("data/tasks.sqlite3"), "--db", help="Persistent SQLite task database."),
+    db: Path = typer.Option(
+        Path("data/tasks.sqlite3"), "--db", help="Persistent SQLite task database."
+    ),
     port: int = typer.Option(8000, "--port", min=1, max=65535, help="Local HTTP port."),
 ):
     """Serve task submission and queries on 127.0.0.1; start a worker separately to execute tasks."""
@@ -49,10 +58,16 @@ def serve_command(
 
 @app.command("worker")
 def worker_command(
-    db: Path = typer.Option(Path("data/tasks.sqlite3"), "--db", help="Same SQLite database used by agent serve."),
-    artifacts: Optional[Path] = typer.Option(None, "--artifacts", help="Default: task-runs beside the database."),
+    db: Path = typer.Option(
+        Path("data/tasks.sqlite3"), "--db", help="Same SQLite database used by agent serve."
+    ),
+    artifacts: Optional[Path] = typer.Option(
+        None, "--artifacts", help="Default: task-runs beside the database."
+    ),
     once: bool = typer.Option(False, "--once", help="Process at most one queued task, then exit."),
-    task_id: Optional[UUID] = typer.Option(None, "--task-id", help="Process only this queued task, then exit."),
+    task_id: Optional[UUID] = typer.Option(
+        None, "--task-id", help="Process only this queued task, then exit."
+    ),
 ):
     """Run queued repair tasks serially in Docker (macOS/Linux)."""
     from .api.store import TaskStore
@@ -61,8 +76,13 @@ def worker_command(
     load_dotenv()
     try:
         with worker_signals():
-            TaskWorker(TaskStore(db), artifacts, log=lambda line: console.print(escape(line), highlight=False)).run(
-                once=once, task_id=task_id,
+            TaskWorker(
+                TaskStore(db),
+                artifacts,
+                log=lambda line: console.print(escape(line), highlight=False),
+            ).run(
+                once=once,
+                task_id=task_id,
             )
     except KeyboardInterrupt:
         console.print("Worker stopped.")
@@ -76,20 +96,35 @@ def worker_command(
 def run_command(
     task: str = typer.Option(..., "--task", "-t", help="What the agent should do."),
     workdir: Optional[Path] = typer.Option(
-        None, "--workdir", "-w", help="Repository on this machine (default: current directory; mounted into the container in docker mode)."
+        None,
+        "--workdir",
+        "-w",
+        help="Repository on this machine (default: current directory; mounted into the container in docker mode).",
     ),
-    sandbox: str = typer.Option("local", "--sandbox", "-s", help="Where commands run: local or docker."),
+    sandbox: str = typer.Option(
+        "local", "--sandbox", "-s", help="Where commands run: local or docker."
+    ),
     image: Optional[str] = typer.Option(None, "--image", help="Docker image (docker mode)."),
     container_dir: Optional[str] = typer.Option(
-        None, "--container-dir", help="Working directory inside the container (default: /work when --workdir is mounted, else /testbed)."
+        None,
+        "--container-dir",
+        help="Working directory inside the container (default: /work when --workdir is mounted, else /testbed).",
     ),
-    platform: Optional[str] = typer.Option(None, "--platform", help="Docker platform, e.g. linux/amd64."),
+    platform: Optional[str] = typer.Option(
+        None, "--platform", help="Docker platform, e.g. linux/amd64."
+    ),
     provider: str = typer.Option("glm", "--provider", "-p", help="One of: " + ", ".join(PROVIDERS)),
-    model: Optional[str] = typer.Option(None, "--model", "-m", help="Override the provider's default model."),
+    model: Optional[str] = typer.Option(
+        None, "--model", "-m", help="Override the provider's default model."
+    ),
     max_turns: int = typer.Option(30, "--max-turns", help="Stop after this many model calls."),
     timeout: int = typer.Option(60, "--timeout", help="Per-command timeout in seconds."),
-    budget_reminders: bool = typer.Option(False, "--budget-reminders", help="Remind the model at 20 and 5 calls remaining."),
-    explicit_finish: bool = typer.Option(False, "--explicit-finish", help="Require the finish tool to submit the task."),
+    budget_reminders: bool = typer.Option(
+        False, "--budget-reminders", help="Remind the model at 20 and 5 calls remaining."
+    ),
+    explicit_finish: bool = typer.Option(
+        False, "--explicit-finish", help="Require the finish tool to submit the task."
+    ),
 ):
     """Run the agent on a task inside a repository."""
     load_dotenv()
@@ -129,7 +164,12 @@ def run_command(
     try:
         with runner:
             result = run(
-                task, llm, runner, max_turns=max_turns, timeout=timeout, on_turn=show,
+                task,
+                llm,
+                runner,
+                max_turns=max_turns,
+                timeout=timeout,
+                on_turn=show,
                 budget_reminders=budget_reminders,
                 explicit_finish=explicit_finish,
             )
@@ -139,8 +179,12 @@ def run_command(
 
     if explicit_finish and result.finished:
         console.print(escape(result.final_message))
-    status = "[green]finished[/]" if result.finished else f"[red]stopped at max_turns={max_turns}[/]"
-    patch_note = f" · patch {result.patch.count(chr(10))} lines" if result.patch else " · no changes"
+    status = (
+        "[green]finished[/]" if result.finished else f"[red]stopped at max_turns={max_turns}[/]"
+    )
+    patch_note = (
+        f" · patch {result.patch.count(chr(10))} lines" if result.patch else " · no changes"
+    )
     console.print(
         f"\n{status} after {result.turns} turns · "
         f"{result.prompt_tokens} prompt / {result.completion_tokens} completion tokens"
@@ -153,16 +197,30 @@ def run_command(
 def repair_command(
     goal: str = typer.Option(..., "--goal", "-t", help="The repair task to solve."),
     repo: Path = typer.Option(..., "--repo", "-r", help="Git repository to repair."),
-    task_id: str = typer.Option("repair-run", "--task-id", help="Stable name for this repair attempt."),
-    base_sha: Optional[str] = typer.Option(None, "--base-sha", help="Commit to repair; defaults to HEAD."),
-    verify: str = typer.Option("pytest -q", "--verify", help="Fixed verification command for the clean candidate."),
-    artifacts: Path = typer.Option(Path("repair-runs"), "--artifacts", help="Directory for task artifacts."),
+    task_id: str = typer.Option(
+        "repair-run", "--task-id", help="Stable name for this repair attempt."
+    ),
+    base_sha: Optional[str] = typer.Option(
+        None, "--base-sha", help="Commit to repair; defaults to HEAD."
+    ),
+    verify: str = typer.Option(
+        "pytest -q", "--verify", help="Fixed verification command for the clean candidate."
+    ),
+    artifacts: Path = typer.Option(
+        Path("repair-runs"), "--artifacts", help="Directory for task artifacts."
+    ),
     sandbox: str = typer.Option("local", "--sandbox", help="Where commands run: local or docker."),
-    image: Optional[str] = typer.Option(None, "--image", help="Docker image for local repair and verification."),
-    platform: Optional[str] = typer.Option(None, "--platform", help="Docker platform, e.g. linux/amd64."),
+    image: Optional[str] = typer.Option(
+        None, "--image", help="Docker image for local repair and verification."
+    ),
+    platform: Optional[str] = typer.Option(
+        None, "--platform", help="Docker platform, e.g. linux/amd64."
+    ),
     memory: str = typer.Option("2g", "--memory", help="Docker memory limit."),
     provider: str = typer.Option("glm", "--provider", "-p", help="One of: " + ", ".join(PROVIDERS)),
-    model: Optional[str] = typer.Option(None, "--model", "-m", help="Override the provider's default model."),
+    model: Optional[str] = typer.Option(
+        None, "--model", "-m", help="Override the provider's default model."
+    ),
     max_model_calls: int = typer.Option(30, "--max-model-calls"),
     command_timeout: int = typer.Option(60, "--command-timeout"),
     verification_timeout: int = typer.Option(180, "--verification-timeout"),
@@ -217,7 +275,9 @@ def repair_command(
         base_sha=base_sha,
         goal=goal,
         workdir=workdir,
-        verification=VerificationProfile(id="cli", command=verify, timeout_seconds=verification_timeout),
+        verification=VerificationProfile(
+            id="cli", command=verify, timeout_seconds=verification_timeout
+        ),
         limits=Limits(max_model_calls=max_model_calls, command_timeout_seconds=command_timeout),
         budget_reminders=budget_reminders,
         explicit_finish=explicit_finish,
@@ -237,18 +297,34 @@ def repair_command(
 @app.command("repair-swebench")
 def repair_swebench_command(
     instance_id: str = typer.Option(..., "--instance", "-i", help="SWE-bench instance id."),
-    verify: str = typer.Option("pytest -q", "--verify", help="Visible verification command inside /testbed."),
-    artifacts: Path = typer.Option(Path("repair-runs"), "--artifacts", help="Directory for task artifacts."),
-    provider: str = typer.Option("deepseek", "--provider", "-p", help="One of: " + ", ".join(PROVIDERS)),
-    model: Optional[str] = typer.Option(None, "--model", "-m", help="Override the provider's default model."),
+    verify: str = typer.Option(
+        "pytest -q", "--verify", help="Visible verification command inside /testbed."
+    ),
+    artifacts: Path = typer.Option(
+        Path("repair-runs"), "--artifacts", help="Directory for task artifacts."
+    ),
+    provider: str = typer.Option(
+        "deepseek", "--provider", "-p", help="One of: " + ", ".join(PROVIDERS)
+    ),
+    model: Optional[str] = typer.Option(
+        None, "--model", "-m", help="Override the provider's default model."
+    ),
     memory: str = typer.Option("3g", "--memory"),
     max_model_calls: int = typer.Option(40, "--max-model-calls"),
     command_timeout: int = typer.Option(180, "--command-timeout"),
     budget_reminders: bool = typer.Option(True, "--budget-reminders/--no-budget-reminders"),
     explicit_finish: bool = typer.Option(False, "--explicit-finish"),
-    judge: bool = typer.Option(False, "--judge/--no-judge", help="Grade the saved patch with the official harness after repair."),
-    harness_dir: Optional[Path] = typer.Option(None, "--harness-dir", help="Official harness work directory ($SWEBENCH_WORKDIR)."),
-    judge_timeout: int = typer.Option(1800, "--judge-timeout", min=1, help="Official per-instance test timeout in seconds."),
+    judge: bool = typer.Option(
+        False,
+        "--judge/--no-judge",
+        help="Grade the saved patch with the official harness after repair.",
+    ),
+    harness_dir: Optional[Path] = typer.Option(
+        None, "--harness-dir", help="Official harness work directory ($SWEBENCH_WORKDIR)."
+    ),
+    judge_timeout: int = typer.Option(
+        1800, "--judge-timeout", min=1, help="Official per-instance test timeout in seconds."
+    ),
 ):
     """Run one SWE-bench repair attempt and save an independently verified patch."""
     load_dotenv()
@@ -285,18 +361,24 @@ def repair_swebench_command(
 @app.command("preflight-swebench")
 def preflight_swebench_command(
     instance_id: str = typer.Option(..., "--instance", "-i"),
-    verify: str = typer.Option(..., "--verify", help="Existing visible checks expected to exit 0; no gold or hidden tests."),
-    artifacts: Path = typer.Option(..., "--artifacts", help="New directory for raw and isolated environment reports."),
+    verify: str = typer.Option(
+        ..., "--verify", help="Existing visible checks expected to exit 0; no gold or hidden tests."
+    ),
+    artifacts: Path = typer.Option(
+        ..., "--artifacts", help="New directory for raw and isolated environment reports."
+    ),
     memory: str = typer.Option("3g", "--memory"),
     timeout: int = typer.Option(180, "--timeout", min=1),
 ):
     """Inspect a SWE-bench solving environment without calling a model."""
     from .environment import preflight_instance
     from .eval import image_name
+
     try:
         instance = load_instances([instance_id], DEFAULT_DATASET)[0]
-        report = preflight_instance(instance, image_name(instance), artifacts, verify=verify,
-                                    memory=memory, timeout=timeout)
+        report = preflight_instance(
+            instance, image_name(instance), artifacts, verify=verify, memory=memory, timeout=timeout
+        )
     except (OSError, ValueError, RuntimeError) as exc:
         console.print(escape(f"{type(exc).__name__}: {exc}"), style="red")
         raise typer.Exit(code=2)
@@ -306,9 +388,21 @@ def preflight_swebench_command(
 
 @app.command("repair-judge")
 def repair_judge_command(
-    artifacts: Path = typer.Option(..., "--artifacts", exists=True, file_okay=False, help="Existing task directory containing task.json and patch.diff."),
-    harness_dir: Optional[Path] = typer.Option(None, "--harness-dir", help="Official harness work directory ($SWEBENCH_WORKDIR, default ~/code/swebench-work)."),
-    timeout: int = typer.Option(1800, "--timeout", min=1, help="Official per-instance test timeout in seconds."),
+    artifacts: Path = typer.Option(
+        ...,
+        "--artifacts",
+        exists=True,
+        file_okay=False,
+        help="Existing task directory containing task.json and patch.diff.",
+    ),
+    harness_dir: Optional[Path] = typer.Option(
+        None,
+        "--harness-dir",
+        help="Official harness work directory ($SWEBENCH_WORKDIR, default ~/code/swebench-work).",
+    ),
+    timeout: int = typer.Option(
+        1800, "--timeout", min=1, help="Official per-instance test timeout in seconds."
+    ),
 ):
     """Grade an existing repair patch without calling the model or rerunning visible tests."""
     load_dotenv()
@@ -325,14 +419,24 @@ def _grade_saved_repair(artifacts: Path, harness_dir: Path | None, timeout: int)
     counts = []
     for group, label in [("FAIL_TO_PASS", "F2P"), ("PASS_TO_PASS", "P2P")]:
         test = result["tests"].get(group)
-        counts.append(f"{label}={test['passed']}/{test['passed'] + test['failed']}" if test else f"{label}=not_run")
+        counts.append(
+            f"{label}={test['passed']}/{test['passed'] + test['failed']}"
+            if test
+            else f"{label}=not_run"
+        )
     resolved = "unknown" if result["resolved"] is None else str(result["resolved"]).lower()
-    console.print(escape(
-        f"visible={result['visible_validation_status']} · official={result['status']} · "
-        f"resolved={resolved} · {' · '.join(counts)}"
-    ))
+    console.print(
+        escape(
+            f"visible={result['visible_validation_status']} · official={result['status']} · "
+            f"resolved={resolved} · {' · '.join(counts)}"
+        )
+    )
     if result.get("harness_failure_reason"):
-        console.print(escape(f"harness label={result['harness_failure_reason']} (see per-instance report and test output)"))
+        console.print(
+            escape(
+                f"harness label={result['harness_failure_reason']} (see per-instance report and test output)"
+            )
+        )
     if result["error"]:
         console.print(escape(result["error"]), style="red")
     console.print(escape(f"patch_sha256={result['patch_sha256']} · {artifacts / 'official.json'}"))
@@ -348,24 +452,44 @@ def _cmd_of(arguments: str) -> str:
 
 @app.command("eval")
 def eval_command(
-    run_id: str = typer.Option(..., "--run-id", "-r", help="Names the results directory evals/results/<run-id>."),
-    instances: Optional[List[str]] = typer.Option(None, "--instance", "-i", help="Instance id (repeatable)."),
-    instances_file: Optional[Path] = typer.Option(None, "--instances-file", "-f", help="File with one instance id per line."),
+    run_id: str = typer.Option(
+        ..., "--run-id", "-r", help="Names the results directory evals/results/<run-id>."
+    ),
+    instances: Optional[List[str]] = typer.Option(
+        None, "--instance", "-i", help="Instance id (repeatable)."
+    ),
+    instances_file: Optional[Path] = typer.Option(
+        None, "--instances-file", "-f", help="File with one instance id per line."
+    ),
     mode: str = typer.Option("agent", "--mode", help="agent or single-shot."),
     dataset: str = typer.Option(DEFAULT_DATASET, "--dataset", help="HuggingFace dataset id."),
     provider: str = typer.Option("glm", "--provider", "-p", help="One of: " + ", ".join(PROVIDERS)),
-    model: Optional[str] = typer.Option(None, "--model", "-m", help="Override the provider's default model."),
+    model: Optional[str] = typer.Option(
+        None, "--model", "-m", help="Override the provider's default model."
+    ),
     max_turns: int = typer.Option(40, "--max-turns"),
     timeout: int = typer.Option(180, "--timeout", help="Per-command timeout in seconds."),
     workers: int = typer.Option(1, "--workers", "-j", help="Instances solved in parallel."),
     memory: str = typer.Option("2g", "--memory", help="Memory limit per container."),
-    judge: bool = typer.Option(True, "--judge/--no-judge", help="Run the SWE-bench harness afterwards."),
+    judge: bool = typer.Option(
+        True, "--judge/--no-judge", help="Run the SWE-bench harness afterwards."
+    ),
     judge_workers: int = typer.Option(1, "--judge-workers"),
-    budget_reminders: bool = typer.Option(False, "--budget-reminders", help="Agent mode only: remind at 20 and 5 calls remaining."),
-    explicit_finish: bool = typer.Option(False, "--explicit-finish", help="Agent mode only: require the finish tool to submit."),
-    command_policy: str = typer.Option("off", "--command-policy", help="Agent mode only: off, audit (record only), or enforce (block known violations)."),
+    budget_reminders: bool = typer.Option(
+        False, "--budget-reminders", help="Agent mode only: remind at 20 and 5 calls remaining."
+    ),
+    explicit_finish: bool = typer.Option(
+        False, "--explicit-finish", help="Agent mode only: require the finish tool to submit."
+    ),
+    command_policy: str = typer.Option(
+        "off",
+        "--command-policy",
+        help="Agent mode only: off, audit (record only), or enforce (block known violations).",
+    ),
     harness_dir: Optional[Path] = typer.Option(
-        None, "--harness-dir", help="Where the harness writes logs and finds swe-bench-tasks ($SWEBENCH_WORKDIR, default ~/code/swebench-work)."
+        None,
+        "--harness-dir",
+        help="Where the harness writes logs and finds swe-bench-tasks ($SWEBENCH_WORKDIR, default ~/code/swebench-work).",
     ),
 ):
     """Solve SWE-bench instances in their own images, then grade the patches with the official harness."""
@@ -374,7 +498,9 @@ def eval_command(
     if instances_file:
         ids += read_id_file(instances_file)
     if not ids:
-        raise typer.BadParameter("give at least one --instance or an --instances-file", param_hint="--instance")
+        raise typer.BadParameter(
+            "give at least one --instance or an --instances-file", param_hint="--instance"
+        )
     if mode not in ("agent", "single-shot"):
         raise typer.BadParameter("expected 'agent' or 'single-shot'", param_hint="--mode")
     if budget_reminders and mode != "agent":
@@ -382,15 +508,20 @@ def eval_command(
     if explicit_finish and mode != "agent":
         raise typer.BadParameter("requires --mode agent", param_hint="--explicit-finish")
     from .command_runtime import validate_command_policy
+
     try:
         validate_command_policy(command_policy, mode)
     except ValueError as exc:
         raise typer.BadParameter(str(exc), param_hint="--command-policy") from exc
 
-    harness_dir = harness_dir or Path(os.environ.get("SWEBENCH_WORKDIR", "~/code/swebench-work")).expanduser()
+    harness_dir = (
+        harness_dir or Path(os.environ.get("SWEBENCH_WORKDIR", "~/code/swebench-work")).expanduser()
+    )
     task_repo = harness_dir / "swe-bench-tasks"
     if judge and not task_repo.is_dir():
-        console.print(f"[yellow]no task repo at {task_repo}; the harness will pull images instead of building them[/]")
+        console.print(
+            f"[yellow]no task repo at {task_repo}; the harness will pull images instead of building them[/]"
+        )
         task_repo = None
 
     try:
@@ -404,10 +535,21 @@ def eval_command(
     out_dir = Path("evals/results") / run_id
     try:
         summary = evaluate(
-            loaded, llm, run_id, out_dir,
-            mode=mode, max_turns=max_turns, timeout=timeout, workers=workers, memory=memory,
-            judge=judge, harness_dir=harness_dir, task_repo=task_repo, judge_workers=judge_workers,
-            dataset=dataset, log=lambda line: console.print(escape(line), highlight=False),
+            loaded,
+            llm,
+            run_id,
+            out_dir,
+            mode=mode,
+            max_turns=max_turns,
+            timeout=timeout,
+            workers=workers,
+            memory=memory,
+            judge=judge,
+            harness_dir=harness_dir,
+            task_repo=task_repo,
+            judge_workers=judge_workers,
+            dataset=dataset,
+            log=lambda line: console.print(escape(line), highlight=False),
             budget_reminders=budget_reminders,
             explicit_finish=explicit_finish,
             command_policy=command_policy,
@@ -422,7 +564,16 @@ def eval_command(
 
 def _print_summary(summary: dict, out_dir: Path) -> None:
     table = Table(title=f"{summary['run_id']} · {summary['mode']} · {summary['model']}")
-    for col in ("instance", "turns", "reminders", "prompt/cached/completion", "cost", "patch", "resolved", "note"):
+    for col in (
+        "instance",
+        "turns",
+        "reminders",
+        "prompt/cached/completion",
+        "cost",
+        "patch",
+        "resolved",
+        "note",
+    ):
         table.add_column(col)
     for r in summary["results"]:
         if r["resolved"] is None:
@@ -431,33 +582,59 @@ def _print_summary(summary: dict, out_dir: Path) -> None:
             verdict = "[green]yes[/]" if r["resolved"] else "[red]no[/]"
         limit_note = "max_turns" if not r["finished"] and not r["error"] else ""
         finish_note = "finish" if r.get("stop_reason") == "finish" else ""
-        notes = [n for n in (r["error"], r.get("grading_error", ""), r.get("usage_error", ""), r.get("note", ""), limit_note, finish_note) if n]
+        notes = [
+            n
+            for n in (
+                r["error"],
+                r.get("grading_error", ""),
+                r.get("usage_error", ""),
+                r.get("note", ""),
+                limit_note,
+                finish_note,
+            )
+            if n
+        ]
         if not r["error"] and not r["patch_lines"] and not r.get("note"):
             notes.append("no patch")
         if r["patch_applied"] is False and "did not apply" not in " ".join(notes):
             notes.append("patch did not apply")
         note = "; ".join(notes)
         table.add_row(
-            r["instance_id"], str(r["turns"]), str(r.get("budget_reminders_sent", 0)),
+            r["instance_id"],
+            str(r["turns"]),
+            str(r.get("budget_reminders_sent", 0)),
             f"{r['prompt_tokens'] // 1000}k / {r['cached_tokens'] // 1000}k / {r['completion_tokens']}",
             f"¥{r['cost']:.2f}" if r["cost"] is not None else "-",
             f"+{r['patch_lines']}" if r["patch_lines"] else "none",
-            verdict, escape(note),
+            verdict,
+            escape(note),
         )
     console.print(table)
     if summary.get("environment_failures"):
         rate = f"incomplete: {summary['environment_failures']} environment preflight failure(s)"
     elif summary.get("resolve_rate") is None:
-        rate = f"incomplete: {summary['judged']}/{summary.get('planned_instances', summary['instances'])} judged" if summary["judged"] else "not judged"
+        rate = (
+            f"incomplete: {summary['judged']}/{summary.get('planned_instances', summary['instances'])} judged"
+            if summary["judged"]
+            else "not judged"
+        )
     else:
-        rate = f"{summary['resolved']}/{summary['judged']} ({summary['resolve_rate'] * 100:.0f}%)" if summary["judged"] else "not judged"
+        rate = (
+            f"{summary['resolved']}/{summary['judged']} ({summary['resolve_rate'] * 100:.0f}%)"
+            if summary["judged"]
+            else "not judged"
+        )
     invocation = summary.get("invocation")
     time_note = (
         f"this invocation {invocation['wall_seconds'] / 60:.1f} min"
-        if invocation else f"summed task time {summary['seconds'] / 60:.1f} min"
+        if invocation
+        else f"summed task time {summary['seconds'] / 60:.1f} min"
     )
-    cost_note = (f"estimated ¥{summary['cost_cny']:.2f}" if summary.get("cost_cny") is not None
-                 else f"total unknown; recorded estimate ¥{summary.get('known_cost_cny', 0):.3f}")
+    cost_note = (
+        f"estimated ¥{summary['cost_cny']:.2f}"
+        if summary.get("cost_cny") is not None
+        else f"total unknown; recorded estimate ¥{summary.get('known_cost_cny', 0):.3f}"
+    )
     console.print(
         f"resolved {rate} · {cost_note} · {time_note} · "
         f"errors {summary['errors']} · {out_dir}/summary.json"
@@ -470,7 +647,9 @@ def _print_summary(summary: dict, out_dir: Path) -> None:
             f"unknown {counts.get('unknown', 0)}"
         )
     console.print(
-        "[dim]EXPERIMENTS.md: | <date> | " + escape(summary["run_id"]) + f" ({summary['instances']} 题, {summary['mode']}) | "
+        "[dim]EXPERIMENTS.md: | <date> | "
+        + escape(summary["run_id"])
+        + f" ({summary['instances']} 题, {summary['mode']}) | "
         f"{summary['provider']} / {summary['model']} | - | {summary['prompt_tokens'] // 1000}k / {summary['completion_tokens'] // 1000}k | "
         f"{rate} | {cost_note}, {time_note} |[/]"
     )
@@ -482,8 +661,12 @@ def subset_command(
     size: int = typer.Option(30, "--size"),
     seed: int = typer.Option(1, "--seed"),
     cap: int = typer.Option(7, "--cap", help="Max instances per repository."),
-    repo: Optional[List[str]] = typer.Option(None, "--repo", help="Allowed repository (repeatable). Default: pure-Python repos."),
-    exclude_file: Optional[List[Path]] = typer.Option(None, "--exclude-file", "-x", help="Ids to leave out (repeatable), e.g. the dev set."),
+    repo: Optional[List[str]] = typer.Option(
+        None, "--repo", help="Allowed repository (repeatable). Default: pure-Python repos."
+    ),
+    exclude_file: Optional[List[Path]] = typer.Option(
+        None, "--exclude-file", "-x", help="Ids to leave out (repeatable), e.g. the dev set."
+    ),
     dataset: str = typer.Option(DEFAULT_DATASET, "--dataset"),
 ):
     """Pick a reproducible evaluation subset: stratified by difficulty, spread across repositories."""
@@ -509,7 +692,9 @@ def subset_command(
         table.add_column(d, justify="right")
     table.add_column("total", justify="right")
     for r, counts in sorted(breakdown(chosen).items()):
-        table.add_row(r, *[str(counts.get(d, 0)) for d in DIFFICULTY_MIX], str(sum(counts.values())))
+        table.add_row(
+            r, *[str(counts.get(d, 0)) for d in DIFFICULTY_MIX], str(sum(counts.values()))
+        )
     totals = [sum(1 for c in chosen if c["difficulty"] == d) for d in DIFFICULTY_MIX]
     table.add_row("total", *[str(t) for t in totals], str(len(chosen)), style="bold")
     console.print(table)

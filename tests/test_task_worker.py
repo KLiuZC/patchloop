@@ -30,9 +30,15 @@ def store(tmp_path):
 def enqueue(store, *, configured=True, **overrides):
     now = datetime.now(timezone.utc)
     record = TaskRecord(
-        task_id=uuid4(), repo_path=str(store.path.parent), workdir=".", base_sha="a" * 40,
-        goal="修复测试", verification_command="python -m pytest -q", status="queued",
-        created_at=now, updated_at=now,
+        task_id=uuid4(),
+        repo_path=str(store.path.parent),
+        workdir=".",
+        base_sha="a" * 40,
+        goal="修复测试",
+        verification_command="python -m pytest -q",
+        status="queued",
+        created_at=now,
+        updated_at=now,
         execution=ExecutionConfig(image="fake-image") if configured else None,
     ).model_copy(update=overrides)
     store.create(record)
@@ -52,8 +58,20 @@ def test_v1_database_migration_keeps_original_tasks_storage_only(tmp_path):
             );
             PRAGMA user_version=1;
         """)
-        connection.execute("INSERT INTO tasks VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)",
-                           (str(task_id), str(tmp_path), ".", "a" * 40, "保留旧记录", "exit 1", "queued", now, now))
+        connection.execute(
+            "INSERT INTO tasks VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)",
+            (
+                str(task_id),
+                str(tmp_path),
+                ".",
+                "a" * 40,
+                "保留旧记录",
+                "exit 1",
+                "queued",
+                now,
+                now,
+            ),
+        )
     store = TaskStore(database)
     store.initialize()
     store.initialize()
@@ -68,7 +86,9 @@ def test_v1_database_migration_keeps_original_tasks_storage_only(tmp_path):
 def test_concurrent_claims_never_duplicate_a_task(store):
     queued = enqueue(store)
     with ThreadPoolExecutor(max_workers=6) as pool:
-        claims = list(pool.map(lambda _: TaskStore(store.path).claim(store.path.parent / "runs"), range(8)))
+        claims = list(
+            pool.map(lambda _: TaskStore(store.path).claim(store.path.parent / "runs"), range(8))
+        )
     claimed = [record for record in claims if record]
     assert [record.task_id for record in claimed] == [queued.task_id]
     assert claimed[0].status == "running" and claimed[0].started_at is not None
@@ -89,8 +109,15 @@ def test_completed_execution_keeps_validation_separate_and_artifacts_queryable(s
         assert store.get(task.task_id).status == "running"
         directory.mkdir(parents=True)
         (directory / "patch.diff").write_text("saved patch")
-        return RepairResult(task_id=str(task.task_id), execution_status="completed", validation_status=validation,
-                            patch="saved patch", artifacts_dir=directory, turns=2, prompt_tokens=20)
+        return RepairResult(
+            task_id=str(task.task_id),
+            execution_status="completed",
+            validation_status=validation,
+            patch="saved patch",
+            artifacts_dir=directory,
+            turns=2,
+            prompt_tokens=20,
+        )
 
     assert TaskWorker(store, executor=executor).run(once=True) == 1
     with TestClient(create_app(store.path)) as client:
@@ -117,7 +144,9 @@ def test_worker_keeps_error_and_does_not_retry_or_consume_legacy_tasks(store):
         seen.append(task.task_id)
         if task.task_id == bad.task_id:
             raise RuntimeError("model unavailable")
-        return RepairResult(task_id=str(task.task_id), execution_status="completed", validation_status="passed")
+        return RepairResult(
+            task_id=str(task.task_id), execution_status="completed", validation_status="passed"
+        )
 
     worker = TaskWorker(store, executor=executor)
     worker.run(once=True)
@@ -137,7 +166,9 @@ def test_targeted_run_does_not_claim_other_queued_tasks(store):
 
     def executor(task, directory):
         seen.append(task.task_id)
-        return RepairResult(task_id=str(task.task_id), execution_status="completed", validation_status="passed")
+        return RepairResult(
+            task_id=str(task.task_id), execution_status="completed", validation_status="passed"
+        )
 
     TaskWorker(store, executor=executor).run(task_id=target.task_id)
     assert seen == [target.task_id] and store.get(other.task_id).status == "queued"
@@ -155,7 +186,7 @@ def test_second_worker_cannot_recover_or_claim_while_first_worker_holds_lock(sto
 @pytest.mark.parametrize("stop_signal", [signal.SIGTERM, signal.SIGKILL])
 def test_worker_process_exit_recovers_without_repeating_model_work(store, stop_signal):
     task = enqueue(store)
-    script = '''
+    script = """
 import sys, time
 from pathlib import Path
 from patchloop.api.store import TaskStore
@@ -172,8 +203,12 @@ try:
         TaskWorker(TaskStore(Path(sys.argv[1])), executor=busy).run(once=True)
 except KeyboardInterrupt:
     sys.exit(130)
-'''
-    process = subprocess.Popen([sys.executable, "-c", script, str(store.path)], stdout=subprocess.DEVNULL, stderr=subprocess.PIPE)
+"""
+    process = subprocess.Popen(
+        [sys.executable, "-c", script, str(store.path)],
+        stdout=subprocess.DEVNULL,
+        stderr=subprocess.PIPE,
+    )
     try:
         deadline = time.monotonic() + 10
         while time.monotonic() < deadline:
@@ -190,7 +225,9 @@ except KeyboardInterrupt:
         if process.poll() is None:
             process.kill()
             process.communicate(timeout=5)
-    worker = TaskWorker(store, executor=lambda *args: pytest.fail("interrupted work must not be retried"))
+    worker = TaskWorker(
+        store, executor=lambda *args: pytest.fail("interrupted work must not be retried")
+    )
     assert worker.run(once=True) == 0
     saved = store.get(task.task_id)
     assert saved.status == "interrupted" and saved.validation_status == "inconclusive"
@@ -201,9 +238,14 @@ except KeyboardInterrupt:
 
 def test_worker_wont_write_a_result_for_another_task(store):
     task = enqueue(store)
-    worker = TaskWorker(store, executor=lambda *args: RepairResult(
-        task_id=str(uuid4()), execution_status="completed", validation_status="passed",
-    ))
+    worker = TaskWorker(
+        store,
+        executor=lambda *args: RepairResult(
+            task_id=str(uuid4()),
+            execution_status="completed",
+            validation_status="passed",
+        ),
+    )
     worker.run(once=True)
     assert store.get(task.task_id).status == "error"
     assert "different task" in store.get(task.task_id).error
@@ -213,10 +255,17 @@ def test_platform_mismatch_is_rejected_before_model_setup(store, monkeypatch):
     import patchloop.worker as module
 
     record = enqueue(store, execution=ExecutionConfig(image="toy", platform="linux/amd64"))
-    monkeypatch.setattr(module.subprocess, "run", lambda *a, **kw: SimpleNamespace(
-        returncode=0, stdout="sha256:" + "a" * 64 + " linux/arm64\n",
-    ))
-    monkeypatch.setattr(module, "LLM", lambda *a: pytest.fail("model must not be created for invalid platform"))
+    monkeypatch.setattr(
+        module.subprocess,
+        "run",
+        lambda *a, **kw: SimpleNamespace(
+            returncode=0,
+            stdout="sha256:" + "a" * 64 + " linux/arm64\n",
+        ),
+    )
+    monkeypatch.setattr(
+        module, "LLM", lambda *a: pytest.fail("model must not be created for invalid platform")
+    )
     with pytest.raises(ValueError, match="differs"):
         execute_task(record, store.path.parent / "runs")
 
@@ -228,11 +277,21 @@ def local_repair_executor(store, *, interrupt=False, interrupt_snapshot=False):
     repo = store.path.parent / "repo"
     repo.mkdir()
     (repo / "value.txt").write_text("one\n")
-    for args in (("init", "-q"), ("add", "."),
-                 ("-c", "user.name=test", "-c", "user.email=test@example.com", "commit", "-qm", "base")):
+    for args in (
+        ("init", "-q"),
+        ("add", "."),
+        ("-c", "user.name=test", "-c", "user.email=test@example.com", "commit", "-qm", "base"),
+    ):
         subprocess.run(["git", *args], cwd=repo, capture_output=True, check=True)
-    base = subprocess.run(["git", "rev-parse", "HEAD"], cwd=repo, capture_output=True, text=True, check=True).stdout.strip()
-    task = enqueue(store, repo_path=str(repo), base_sha=base, verification_command='test "$(cat value.txt)" = two')
+    base = subprocess.run(
+        ["git", "rev-parse", "HEAD"], cwd=repo, capture_output=True, text=True, check=True
+    ).stdout.strip()
+    task = enqueue(
+        store,
+        repo_path=str(repo),
+        base_sha=base,
+        verification_command='test "$(cat value.txt)" = two',
+    )
 
     def executor(record, artifacts):
         class Runner(LocalRunner):
@@ -251,9 +310,18 @@ def local_repair_executor(store, *, interrupt=False, interrupt_snapshot=False):
             def chat(self, *args):
                 self.turn += 1
                 if self.turn == 1:
-                    msg = SimpleNamespace(content=None, tool_calls=[SimpleNamespace(id="edit", function=SimpleNamespace(
-                        name="bash", arguments=json.dumps({"cmd": "echo two > value.txt"}),
-                    ))])
+                    msg = SimpleNamespace(
+                        content=None,
+                        tool_calls=[
+                            SimpleNamespace(
+                                id="edit",
+                                function=SimpleNamespace(
+                                    name="bash",
+                                    arguments=json.dumps({"cmd": "echo two > value.txt"}),
+                                ),
+                            )
+                        ],
+                    )
                 elif interrupt:
                     # Exercise the same exception used by the worker's SIGTERM handler.
                     raise KeyboardInterrupt
@@ -262,7 +330,9 @@ def local_repair_executor(store, *, interrupt=False, interrupt_snapshot=False):
                 return msg, SimpleNamespace(prompt_tokens=11, completion_tokens=3)
 
         repair_task = record.to_repair_task()
-        return RepairRunner(repair_task, artifacts, lambda root, workdir: Runner(root / workdir)).run(ScriptedModel())
+        return RepairRunner(
+            repair_task, artifacts, lambda root, workdir: Runner(root / workdir)
+        ).run(ScriptedModel())
 
     return task, executor
 
@@ -308,7 +378,9 @@ def test_final_database_write_failure_recovers_exact_archived_result(store, monk
     monkeypatch.setattr(store, "finish", fail_once)
     with pytest.raises(failure):
         TaskWorker(store, executor=executor).run(once=True)
-    TaskWorker(store, executor=lambda *args: pytest.fail("must recover without new model work")).run(once=True)
+    TaskWorker(
+        store, executor=lambda *args: pytest.fail("must recover without new model work")
+    ).run(once=True)
     saved = store.get(task.task_id)
     assert saved.status == "completed" and saved.validation_status == "passed"
     assert saved.result == json.loads((Path(saved.artifacts_dir) / "summary.json").read_text())
@@ -335,9 +407,14 @@ def test_cleanup_failure_is_retried_before_new_tasks_can_start(store, monkeypatc
         assert store.get(waiting.task_id).status == "queued"
     assert cleanup_calls == [stale.task_id, stale.task_id]
     monkeypatch.setattr(module, "cleanup_task", lambda task: None)
-    TaskWorker(store, executor=lambda task, directory: RepairResult(
-        task_id=str(task.task_id), execution_status="completed", validation_status="passed",
-    )).run(once=True)
+    TaskWorker(
+        store,
+        executor=lambda task, directory: RepairResult(
+            task_id=str(task.task_id),
+            execution_status="completed",
+            validation_status="passed",
+        ),
+    ).run(once=True)
     assert not store.get(stale.task_id).cleanup_pending
     assert store.get(waiting.task_id).status == "completed"
 
@@ -345,7 +422,9 @@ def test_cleanup_failure_is_retried_before_new_tasks_can_start(store, monkeypatc
 def test_recovery_rejects_archive_with_changed_patch(store, monkeypatch):
     task, executor = local_repair_executor(store)
     original = store.finish
-    monkeypatch.setattr(store, "finish", lambda *a, **kw: (_ for _ in ()).throw(sqlite3.OperationalError("locked")))
+    monkeypatch.setattr(
+        store, "finish", lambda *a, **kw: (_ for _ in ()).throw(sqlite3.OperationalError("locked"))
+    )
     with pytest.raises(sqlite3.OperationalError):
         TaskWorker(store, executor=executor).run(once=True)
     artifact = Path(store.get(task.task_id).artifacts_dir) / "patch.diff"
@@ -362,7 +441,9 @@ def test_api_worker_repair_in_docker_with_scripted_model(tmp_path, monkeypatch):
     try:
         if subprocess.run(["docker", "info"], capture_output=True, timeout=15).returncode:
             pytest.skip("Docker not available")
-        if subprocess.run(["docker", "image", "inspect", "patchloop-toy"], capture_output=True, timeout=10).returncode:
+        if subprocess.run(
+            ["docker", "image", "inspect", "patchloop-toy"], capture_output=True, timeout=10
+        ).returncode:
             pytest.skip("patchloop-toy image not available")
     except (OSError, subprocess.TimeoutExpired):
         pytest.skip("Docker not available")
@@ -378,20 +459,36 @@ def test_api_worker_repair_in_docker_with_scripted_model(tmp_path, monkeypatch):
     (nested / "value.txt").write_text("one\n")
     git("add", ".")
     git("-c", "user.name=test", "-c", "user.email=test@example.com", "commit", "-qm", "base")
-    calls = iter([
-        SimpleNamespace(content=None, tool_calls=[SimpleNamespace(id="edit", function=SimpleNamespace(
-            name="bash", arguments=json.dumps({"cmd": "echo two > value.txt"}),
-        ))]),
-        SimpleNamespace(content="done", tool_calls=[]),
-    ])
+    calls = iter(
+        [
+            SimpleNamespace(
+                content=None,
+                tool_calls=[
+                    SimpleNamespace(
+                        id="edit",
+                        function=SimpleNamespace(
+                            name="bash",
+                            arguments=json.dumps({"cmd": "echo two > value.txt"}),
+                        ),
+                    )
+                ],
+            ),
+            SimpleNamespace(content="done", tool_calls=[]),
+        ]
+    )
     llm = SimpleNamespace(provider="fake", model="fake", chat=lambda *args: (next(calls), None))
     monkeypatch.setattr(module, "LLM", lambda *args: llm)
     database = tmp_path / "tasks.sqlite3"
     with TestClient(create_app(database)) as client:
-        response = client.post("/tasks", json={
-            "repo_path": str(nested), "goal": "change one to two", "verification_command": 'test "$(cat value.txt)" = two',
-            "execution": {"image": "patchloop-toy", "max_model_calls": 2},
-        })
+        response = client.post(
+            "/tasks",
+            json={
+                "repo_path": str(nested),
+                "goal": "change one to two",
+                "verification_command": 'test "$(cat value.txt)" = two',
+                "execution": {"image": "patchloop-toy", "max_model_calls": 2},
+            },
+        )
         assert response.status_code == 201, response.text
         task_id = response.json()["task_id"]
         assert TaskWorker(TaskStore(database), executor=execute_task).run(once=True) == 1
@@ -405,6 +502,10 @@ def test_api_worker_repair_in_docker_with_scripted_model(tmp_path, monkeypatch):
         runtime = client.get(f"/tasks/{task_id}/artifacts/runtime.json").json()
         assert runtime["image_id"].startswith("sha256:") and len(runtime["containers"]) == 3
     assert (nested / "value.txt").read_text() == "one\n"
-    containers = subprocess.run(["docker", "ps", "-aq", "--filter", f"label=patchloop.task_id={task_id}"],
-                                capture_output=True, text=True, check=True)
+    containers = subprocess.run(
+        ["docker", "ps", "-aq", "--filter", f"label=patchloop.task_id={task_id}"],
+        capture_output=True,
+        text=True,
+        check=True,
+    )
     assert not containers.stdout.strip()

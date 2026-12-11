@@ -19,8 +19,18 @@ from patchloop.api.github_delivery_models import GitHubDeliveryPlan
 from patchloop.api.github_publication_remote import GitHubPublicationError, GitHubPublicationRemote
 from patchloop.api.github_push import GitHubPusher
 from patchloop.api.store import TaskStore
-from test_delivery import (client, repository, make_candidate, decide, git, rev, files, source_snapshot,
-                           post_delivery, delivery_body)
+from test_delivery import (
+    client,
+    repository,
+    make_candidate,
+    decide,
+    git,
+    rev,
+    files,
+    source_snapshot,
+    post_delivery,
+    delivery_body,
+)
 from test_github_delivery import candidate_factory, delivered, preview
 
 
@@ -32,8 +42,10 @@ TOKEN = "test-publication-token"
 def forbid_live_work(monkeypatch):
     from patchloop.llm import LLM
     from patchloop.repair import RepairRunner
+
     def forbidden(*args, **kwargs):
         pytest.fail("publication tests must not contact real services or call models")
+
     monkeypatch.setattr(socket, "create_connection", forbidden)
     monkeypatch.setattr(httpx.HTTPTransport, "handle_request", forbidden)
     monkeypatch.setattr(LLM, "__init__", forbidden)
@@ -46,9 +58,17 @@ class Remote:
         self.plan = plan
         self.refs = {plan["base_branch"]: plan["base_sha"]}
         self.actor = {"id": 77, "login": "publisher"}
-        self.repo = {"id": plan["repository"]["id"], "full_name": plan["repository"]["full_name"],
-            "html_url": plan["repository"]["html_url"], "url": "https://api.github.com/repos/" + plan["repository"]["full_name"],
-            "private": False, "visibility": "public", "archived": False, "disabled": False, "permissions": {"push": True}}
+        self.repo = {
+            "id": plan["repository"]["id"],
+            "full_name": plan["repository"]["full_name"],
+            "html_url": plan["repository"]["html_url"],
+            "url": "https://api.github.com/repos/" + plan["repository"]["full_name"],
+            "private": False,
+            "visibility": "public",
+            "archived": False,
+            "disabled": False,
+            "permissions": {"push": True},
+        }
         self.prs = []
         self.requests = []
         self.creates = 0
@@ -63,10 +83,25 @@ class Remote:
         self.on_push = lambda: None
 
     def pr(self, body):
-        return {"number": 12, "html_url": self.repo["html_url"] + "/pull/12", "state": "open",
-            "user": self.actor.copy(), "title": body["title"], "body": body["body"], "draft": body["draft"],
-            "head": {"ref": body["head"], "sha": self.refs[body["head"]], "repo": {"id": self.repo["id"]}},
-            "base": {"ref": body["base"], "sha": self.refs[body["base"]], "repo": {"id": self.repo["id"]}}}
+        return {
+            "number": 12,
+            "html_url": self.repo["html_url"] + "/pull/12",
+            "state": "open",
+            "user": self.actor.copy(),
+            "title": body["title"],
+            "body": body["body"],
+            "draft": body["draft"],
+            "head": {
+                "ref": body["head"],
+                "sha": self.refs[body["head"]],
+                "repo": {"id": self.repo["id"]},
+            },
+            "base": {
+                "ref": body["base"],
+                "sha": self.refs[body["base"]],
+                "repo": {"id": self.repo["id"]},
+            },
+        }
 
     def handle(self, request):
         assert request.url.host == "api.github.com"
@@ -79,11 +114,16 @@ class Remote:
         if path == prefix:
             return httpx.Response(200, json=self.repo)
         if path.startswith(prefix + "/git/ref/heads/"):
-            branch = path[len(prefix + "/git/ref/heads/"):]
+            branch = path[len(prefix + "/git/ref/heads/") :]
             if branch not in self.refs:
                 return httpx.Response(404)
-            return httpx.Response(200, json={"ref": "refs/heads/" + branch,
-                                          "object": {"type": "commit", "sha": self.refs[branch]}})
+            return httpx.Response(
+                200,
+                json={
+                    "ref": "refs/heads/" + branch,
+                    "object": {"type": "commit", "sha": self.refs[branch]},
+                },
+            )
         if path == prefix + "/pulls":
             if request.method == "GET":
                 return httpx.Response(200, json=[] if self.hide_prs else self.prs)
@@ -122,8 +162,12 @@ def publication(client, delivered):
     service.transport = httpx.MockTransport(remote.handle)
     service.token_provider = lambda: TOKEN
     service.pusher = remote
-    body = {"request_id": str(uuid4()), "preview": {"base_branch": "main"},
-            "plan_sha256": data["plan_sha256"], "confirmed": True}
+    body = {
+        "request_id": str(uuid4()),
+        "preview": {"base_branch": "main"},
+        "plan_sha256": data["plan_sha256"],
+        "confirmed": True,
+    }
     return candidate, remote, body
 
 
@@ -140,7 +184,11 @@ def post(client, publication, body=None):
 
 def test_check_is_read_only_and_publish_is_exact_then_idempotent(client, publication):
     candidate, remote, body = publication
-    before = (source_snapshot(candidate.repo), files(candidate.repo, include_git=True), files(Path(candidate.task.artifacts_dir)))
+    before = (
+        source_snapshot(candidate.repo),
+        files(candidate.repo, include_git=True),
+        files(Path(candidate.task.artifacts_dir)),
+    )
     check = client.post(url(candidate) + "/check", json=body["preview"])
     assert check.status_code == 200, check.text
     assert check.json()["can_publish"] is True
@@ -160,7 +208,11 @@ def test_check_is_read_only_and_publish_is_exact_then_idempotent(client, publica
     assert remote.pushes == remote.creates == 1
     assert client.get(url(candidate)).json()["items"] == [result]
     assert TOKEN not in client.get(url(candidate)).text
-    after = (source_snapshot(candidate.repo), files(candidate.repo, include_git=True), files(Path(candidate.task.artifacts_dir)))
+    after = (
+        source_snapshot(candidate.repo),
+        files(candidate.repo, include_git=True),
+        files(Path(candidate.task.artifacts_dir)),
+    )
     assert before == after
 
 
@@ -177,11 +229,23 @@ def test_rejects_changed_hash_and_conflicting_request_payload(client, publicatio
     assert client.post(url(candidate), json={**body, "plan_sha256": "f" * 64}).status_code == 409
     assert not remote.requests
     post(client, publication)
-    assert client.post(url(candidate), json={**body, "preview": {"base_branch": "other"}}).status_code == 409
+    assert (
+        client.post(url(candidate), json={**body, "preview": {"base_branch": "other"}}).status_code
+        == 409
+    )
 
 
-@pytest.mark.parametrize("field,value", [("id", 999), ("private", True), ("archived", True),
-    ("visibility", "private"), ("permissions", {"push": False}), ("html_url", "https://other.invalid/repo")])
+@pytest.mark.parametrize(
+    "field,value",
+    [
+        ("id", 999),
+        ("private", True),
+        ("archived", True),
+        ("visibility", "private"),
+        ("permissions", {"push": False}),
+        ("html_url", "https://other.invalid/repo"),
+    ],
+)
 def test_refuses_wrong_or_unwritable_repository(client, publication, field, value):
     _, remote, _ = publication
     remote.repo[field] = value
@@ -234,8 +298,14 @@ def test_pr_timeout_recovers_after_restart_without_reposting(client, publication
     count = len(remote.requests)
     assert client.get(url(candidate)).json()["items"][0] == result
     assert len(remote.requests) == count
-    with TestClient(create_app(client.app.state.task_store.path, github_token_provider=lambda: TOKEN,
-            github_publish_transport=httpx.MockTransport(remote.handle), github_pusher=remote)) as restarted:
+    with TestClient(
+        create_app(
+            client.app.state.task_store.path,
+            github_token_provider=lambda: TOKEN,
+            github_publish_transport=httpx.MockTransport(remote.handle),
+            github_pusher=remote,
+        )
+    ) as restarted:
         assert len(remote.requests) == count
         response = restarted.post(url(candidate), json=body)
         assert response.status_code == 200
@@ -268,15 +338,19 @@ def test_definitive_pr_refusal_can_be_retried_without_leaking_response(client, p
 @pytest.mark.parametrize("change", ["base", "review"])
 def test_change_after_push_stops_pr_and_retains_branch(client, publication, change):
     candidate, remote, _ = publication
+
     def mutate():
         if change == "base":
             remote.refs["main"] = "d" * 40
         else:
             decide(client, candidate, "rejected")
+
     remote.after_push = mutate
     result = post(client, publication)
     assert result["status"] == "blocked" and result["branch_pushed"] is True
-    assert remote.creates == 0 and remote.refs[remote.plan["head_branch"]] == remote.plan["head_sha"]
+    assert (
+        remote.creates == 0 and remote.refs[remote.plan["head_branch"]] == remote.plan["head_sha"]
+    )
 
 
 def test_base_race_during_create_retains_pr_link_and_flags_revalidation(client, publication):
@@ -319,9 +393,11 @@ def test_changed_pr_is_not_adopted_or_duplicated(client, publication):
 def test_concurrent_publish_returns_conflict_while_get_remains_available(client, publication):
     candidate, remote, body = publication
     entered, release = Event(), Event()
+
     def pause():
         entered.set()
         assert release.wait(20)
+
     remote.on_push = pause
     with ThreadPoolExecutor(max_workers=1) as pool:
         running = pool.submit(client.post, url(candidate), json=body)
@@ -336,7 +412,9 @@ def test_concurrent_publish_returns_conflict_while_get_remains_available(client,
 
 
 @pytest.mark.parametrize("shallow", [False, True])
-def test_real_pusher_uses_isolated_copy_and_create_only_lease(client, repository, candidate_factory, tmp_path, shallow):
+def test_real_pusher_uses_isolated_copy_and_create_only_lease(
+    client, repository, candidate_factory, tmp_path, shallow
+):
     parent = rev(repository)
     git(repository, "commit", "--allow-empty", "-qm", "pinned base")
     candidate = candidate_factory()
@@ -352,6 +430,7 @@ def test_real_pusher_uses_isolated_copy_and_create_only_lease(client, repository
     before = (source_snapshot(candidate.repo), files(candidate.repo, include_git=True))
     commands = []
     checks = []
+
     class LocalPush(GitHubPusher):
         def _run(self, args, *, env, cwd, timeout=120):
             commands.append(args)
@@ -362,9 +441,17 @@ def test_real_pusher_uses_isolated_copy_and_create_only_lease(client, repository
                 assert TOKEN not in Path(env["GIT_ASKPASS"]).read_text()
                 assert Path(cwd).resolve() != candidate.repo.resolve()
                 assert plan.repository.html_url + ".git" in args
-                args = ["-c", "protocol.file.allow=always", *[str(target) if arg == plan.repository.html_url + ".git" else arg for arg in args]]
+                args = [
+                    "-c",
+                    "protocol.file.allow=always",
+                    *[
+                        str(target) if arg == plan.repository.html_url + ".git" else arg
+                        for arg in args
+                    ],
+                ]
                 assert not any(arg.startswith("https://") for arg in args)
             return REAL_GIT_RUN(self, args, env=env, cwd=cwd, timeout=timeout)
+
     LocalPush().push(candidate.repo, plan, TOKEN, lambda: checks.append(True))
     assert rev(target, "refs/heads/" + plan.head_branch) == plan.head_sha
     assert checks == [True]
@@ -378,7 +465,9 @@ def test_real_pusher_uses_isolated_copy_and_create_only_lease(client, repository
 
 
 @pytest.mark.parametrize("host,allowed", [("github.com", True), ("other.invalid", False)])
-def test_push_authentication_uses_real_git_askpass_without_terminal_prompts(client, delivered, monkeypatch, host, allowed):
+def test_push_authentication_uses_real_git_askpass_without_terminal_prompts(
+    client, delivered, monkeypatch, host, allowed
+):
     candidate, _ = delivered
     plan = GitHubDeliveryPlan.model_validate(preview(client, candidate).json()["plan"])
     original_popen = subprocess.Popen
@@ -386,7 +475,10 @@ def test_push_authentication_uses_real_git_askpass_without_terminal_prompts(clie
     helpers = []
     # Exercise Git's real credential acquisition with the exact push options
     # and generated helper, without starting a network transport or publishing.
-    with tempfile.TemporaryFile() as credential_input, tempfile.TemporaryFile() as credential_output:
+    with (
+        tempfile.TemporaryFile() as credential_input,
+        tempfile.TemporaryFile() as credential_output,
+    ):
         credential_input.write(f"protocol=https\nhost={host}\n\n".encode())
         credential_input.seek(0)
 
@@ -398,8 +490,10 @@ def test_push_authentication_uses_real_git_askpass_without_terminal_prompts(clie
             assert TOKEN not in helper.read_text() and TOKEN not in " ".join(command)
             probes.append(True)
             # Retain all production -c flags, changing only the subcommand.
-            command = [*command[:command.index("push")], "credential", "fill"]
-            return original_popen(command, **{**kwargs, "stdin": credential_input, "stdout": credential_output})
+            command = [*command[: command.index("push")], "credential", "fill"]
+            return original_popen(
+                command, **{**kwargs, "stdin": credential_input, "stdout": credential_output}
+            )
 
         class CredentialProbe(GitHubPusher):
             def _run(self, args, **kwargs):
@@ -430,26 +524,39 @@ def test_v9_migration_preserves_all_existing_rows(client, delivered):
     with store._connection() as connection:
         connection.execute("DROP TABLE github_publications")
         connection.execute("PRAGMA user_version=9")
-        tables = [row[0] for row in connection.execute("SELECT name FROM sqlite_master WHERE type='table'")]
-        before = {name: [tuple(row) for row in connection.execute(f'SELECT * FROM "{name}"')] for name in tables}
+        tables = [
+            row[0]
+            for row in connection.execute("SELECT name FROM sqlite_master WHERE type='table'")
+        ]
+        before = {
+            name: [tuple(row) for row in connection.execute(f'SELECT * FROM "{name}"')]
+            for name in tables
+        }
     TaskStore(store.path).initialize()
     with sqlite3.connect(store.path) as connection:
         assert connection.execute("PRAGMA user_version").fetchone()[0] == 10
-        assert {name: connection.execute(f'SELECT * FROM "{name}"').fetchall() for name in tables} == before
+        assert {
+            name: connection.execute(f'SELECT * FROM "{name}"').fetchall() for name in tables
+        } == before
         assert connection.execute("SELECT count(*) FROM github_publications").fetchone()[0] == 0
 
 
-@pytest.mark.parametrize("response", [
-    httpx.Response(302, headers={"Location": "https://other.invalid/"}),
-    httpx.Response(200, content=b"not json"),
-    httpx.Response(200, content=b"x" * (2 * 1024 * 1024 + 1)),
-    httpx.Response(200, content=b"{}", headers={"Content-Encoding": "unexpected"}),
-])
+@pytest.mark.parametrize(
+    "response",
+    [
+        httpx.Response(302, headers={"Location": "https://other.invalid/"}),
+        httpx.Response(200, content=b"not json"),
+        httpx.Response(200, content=b"x" * (2 * 1024 * 1024 + 1)),
+        httpx.Response(200, content=b"{}", headers={"Content-Encoding": "unexpected"}),
+    ],
+)
 def test_remote_read_rejects_redirects_invalid_and_oversized_responses(response):
     calls = []
+
     def handle(request):
         calls.append(request)
         return response
+
     with GitHubPublicationRemote(TOKEN, transport=httpx.MockTransport(handle)) as remote:
         with pytest.raises(GitHubPublicationError) as caught:
             remote._request("GET", "/user")
@@ -457,10 +564,16 @@ def test_remote_read_rejects_redirects_invalid_and_oversized_responses(response)
     assert TOKEN not in str(caught.value)
 
 
-@pytest.mark.parametrize("status,uncertain", [(403, False), (422, False), (429, False), (500, True), (302, True)])
+@pytest.mark.parametrize(
+    "status,uncertain", [(403, False), (422, False), (429, False), (500, True), (302, True)]
+)
 def test_remote_write_error_classification_does_not_echo_secrets(status, uncertain):
-    with GitHubPublicationRemote(TOKEN, transport=httpx.MockTransport(
-            lambda request: httpx.Response(status, json={"message": TOKEN}))) as remote:
+    with GitHubPublicationRemote(
+        TOKEN,
+        transport=httpx.MockTransport(
+            lambda request: httpx.Response(status, json={"message": TOKEN})
+        ),
+    ) as remote:
         with pytest.raises(GitHubPublicationError) as caught:
             remote._request("POST", "/repos/example/public-repo/pulls", json={})
     assert caught.value.uncertain is uncertain

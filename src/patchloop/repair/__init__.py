@@ -1,6 +1,13 @@
 """Independent repair-task execution and verification primitives."""
 
-from .contracts import BaselineResult, Limits, RepairResult, RepairTask, ValidationResult, VerificationProfile
+from .contracts import (
+    BaselineResult,
+    Limits,
+    RepairResult,
+    RepairTask,
+    ValidationResult,
+    VerificationProfile,
+)
 from .runner import RepairRunner
 from .swebench import SWEbenchRepairRunner, SWEbenchTask
 

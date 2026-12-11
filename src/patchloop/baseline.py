@@ -19,13 +19,17 @@ def extract_diff(text: str) -> str:
     return text[start:].rstrip() + "\n" if start >= 0 else ""
 
 
-def single_shot(instance: dict, llm: LLM, runner, record_path: Path | None = None, *, on_usage=None) -> tuple[str, str, object]:
+def single_shot(
+    instance: dict, llm: LLM, runner, record_path: Path | None = None, *, on_usage=None
+) -> tuple[str, str, object]:
     """One model call and no tools: the model writes a diff blind, which is then applied in the sandbox.
 
     Returns (patch, note, usage); note is empty on success and otherwise says what went wrong.
     The patch is re-read from git so it has the same shape as agent patches.
     """
-    prompt = SINGLE_SHOT_PROMPT.format(repo=instance["repo"], problem_statement=instance["problem_statement"].strip())
+    prompt = SINGLE_SHOT_PROMPT.format(
+        repo=instance["repo"], problem_statement=instance["problem_statement"].strip()
+    )
     resp = llm.chat_raw([{"role": "user", "content": prompt}])
     if on_usage:
         on_usage(resp.usage)
@@ -49,14 +53,23 @@ def single_shot(instance: dict, llm: LLM, runner, record_path: Path | None = Non
             note = "patch did not apply"
 
     if record_path:
-        record_path.write_text(json.dumps({
-            "instance_id": instance["instance_id"],
-            "finish_reason": choice.finish_reason,
-            "reasoning_chars": len(getattr(choice.message, "reasoning_content", None) or ""),
-            "content_chars": len(content),
-            "diff_found": bool(diff),
-            "applied": applied,
-            "note": note,
-            "content": content,
-        }, ensure_ascii=False, indent=2), encoding="utf-8")
+        record_path.write_text(
+            json.dumps(
+                {
+                    "instance_id": instance["instance_id"],
+                    "finish_reason": choice.finish_reason,
+                    "reasoning_chars": len(
+                        getattr(choice.message, "reasoning_content", None) or ""
+                    ),
+                    "content_chars": len(content),
+                    "diff_found": bool(diff),
+                    "applied": applied,
+                    "note": note,
+                    "content": content,
+                },
+                ensure_ascii=False,
+                indent=2,
+            ),
+            encoding="utf-8",
+        )
     return patch, note, resp.usage

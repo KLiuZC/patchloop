@@ -32,7 +32,10 @@ if version.startswith("v"):
 \`\`\`
 `
 
-afterEach(() => { vi.restoreAllMocks(); vi.unstubAllGlobals() })
+afterEach(() => {
+  vi.restoreAllMocks()
+  vi.unstubAllGlobals()
+})
 
 describe('Issue Markdown presentation', () => {
   it('renders headings, lists, inline code, quotes, tables, tasks and code blocks', async () => {
@@ -46,10 +49,13 @@ describe('Issue Markdown presentation', () => {
     expect(within(body).getByRole('table')).toBeVisible()
     const boxes = within(body).getAllByRole('checkbox')
     expect(boxes).toHaveLength(2)
-    expect(boxes[0]).toBeChecked(); expect(boxes[1]).not.toBeChecked()
+    expect(boxes[0]).toBeChecked()
+    expect(boxes[1]).not.toBeChecked()
     boxes.forEach((box) => expect(box).toBeDisabled())
     expect(within(body).getByText('旧方案').tagName).toBe('DEL')
-    expect(within(body).getByLabelText('Markdown 代码块').textContent).toBe('if version.startswith("v"):\n    version = version[1:]\n')
+    expect(within(body).getByLabelText('Markdown 代码块').textContent).toBe(
+      'if version.startswith("v"):\n    version = version[1:]\n',
+    )
   })
 
   it('switches to and copies the exact original without altering whitespace or markup', async () => {
@@ -66,7 +72,13 @@ describe('Issue Markdown presentation', () => {
     expect(await screen.findByRole('heading', { name: '标题' })).toBeVisible()
   })
 
-  it.each(['javascript:alert(1)', 'data:text/html,bad', 'vbscript:msgbox(1)', 'file:///tmp/private', 'https://user:pass@example.com/'])('does not activate unsafe link %s', async (url) => {
+  it.each([
+    'javascript:alert(1)',
+    'data:text/html,bad',
+    'vbscript:msgbox(1)',
+    'file:///tmp/private',
+    'https://user:pass@example.com/',
+  ])('does not activate unsafe link %s', async (url) => {
     render(<IssueBody body={`[链接](${url})`} issueUrl={issueUrl} />)
     await waitFor(() => expect(document.querySelector('.issue-markdown')).not.toBeNull())
     expect(screen.queryByRole('link')).not.toBeInTheDocument()
@@ -74,17 +86,28 @@ describe('Issue Markdown presentation', () => {
   })
 
   it('resolves relative links against GitHub and isolates external navigation', async () => {
-    render(<IssueBody issueUrl={issueUrl} body={'[相关问题](43) [仓库](/example/repair-demo) [文档](https://example.com/docs)'} />)
+    render(
+      <IssueBody
+        issueUrl={issueUrl}
+        body={'[相关问题](43) [仓库](/example/repair-demo) [文档](https://example.com/docs)'}
+      />,
+    )
     const link = await screen.findByRole('link', { name: '相关问题' })
     expect(link).toHaveAttribute('href', 'https://github.com/example/repair-demo/issues/43')
-    expect(screen.getByRole('link', { name: '仓库' })).toHaveAttribute('href', 'https://github.com/example/repair-demo')
+    expect(screen.getByRole('link', { name: '仓库' })).toHaveAttribute(
+      'href',
+      'https://github.com/example/repair-demo',
+    )
     expect(screen.getByRole('link', { name: '文档' })).toHaveAttribute('target', '_blank')
     expect(link).toHaveAttribute('rel', 'noreferrer noopener')
   })
 
   it('ignores raw HTML and renders code literally without executing or fetching it', async () => {
-    const original = '<script>window.hacked = true</script>\n\n<img src="/api/private" onerror="alert(1)">\n\n```html\n<button onclick="alert(1)">example</button>\n```'
-    const fetch = vi.fn(() => { throw new Error('unexpected request') })
+    const original =
+      '<script>window.hacked = true</script>\n\n<img src="/api/private" onerror="alert(1)">\n\n```html\n<button onclick="alert(1)">example</button>\n```'
+    const fetch = vi.fn(() => {
+      throw new Error('unexpected request')
+    })
     vi.stubGlobal('fetch', fetch)
     const { container } = render(<IssueBody body={original} issueUrl={issueUrl} />)
     const code = await screen.findByLabelText('Markdown 代码块')
@@ -97,14 +120,24 @@ describe('Issue Markdown presentation', () => {
   })
 
   it('shows Markdown images as attachment links without automatic image loads', async () => {
-    const { container } = render(<IssueBody body={'![错误截图](https://example.com/screenshot.png)'} issueUrl={issueUrl} />)
-    expect(await screen.findByRole('link', { name: '图片：错误截图' })).toHaveAttribute('href', 'https://example.com/screenshot.png')
+    const { container } = render(
+      <IssueBody body={'![错误截图](https://example.com/screenshot.png)'} issueUrl={issueUrl} />,
+    )
+    expect(await screen.findByRole('link', { name: '图片：错误截图' })).toHaveAttribute(
+      'href',
+      'https://example.com/screenshot.png',
+    )
     expect(container.querySelector('img')).toBeNull()
   })
 
   it('gives footnote anchors independent identities in multiple visible bodies', async () => {
     const body = '正文[^1]\n\n[^1]: 补充说明'
-    const { container } = render(<><IssueBody body={body} issueUrl={issueUrl} /><IssueBody body={body} issueUrl={issueUrl} /></>)
+    const { container } = render(
+      <>
+        <IssueBody body={body} issueUrl={issueUrl} />
+        <IssueBody body={body} issueUrl={issueUrl} />
+      </>,
+    )
     await screen.findAllByText('补充说明')
     const links = [...container.querySelectorAll('[data-footnote-ref]')]
     expect(links).toHaveLength(2)
@@ -120,7 +153,15 @@ describe('Issue Markdown presentation', () => {
     source.issue.body = markdown
     const original = structuredClone(source)
     const user = userEvent.setup()
-    render(<IssueSourcePanel source={source} baseSha={source.base_sha} repoPath={source.repo_path} embedded collapseBody />)
+    render(
+      <IssueSourcePanel
+        source={source}
+        baseSha={source.base_sha}
+        repoPath={source.repo_path}
+        embedded
+        collapseBody
+      />,
+    )
     const heading = await screen.findByRole('heading', { name: '问题', hidden: true })
     expect(heading).not.toBeVisible()
     await user.click(screen.getByText('查看 Issue 正文'))

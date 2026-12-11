@@ -45,11 +45,19 @@ def test_profile_setup_errors_are_inconclusive(code):
 
 
 @pytest.mark.parametrize("failed_start", [2, 3])
-def test_validation_startup_error_keeps_patch_and_finishes_report(tmp_path, monkeypatch, failed_start):
+def test_validation_startup_error_keeps_patch_and_finishes_report(
+    tmp_path, monkeypatch, failed_start
+):
     import patchloop.repair.swebench as module
 
-    task = SWEbenchTask("pytest-dev__pytest-7205", "pytest-dev/pytest", "fix", "fake", "a" * 40,
-                        verification_command="exit 1")
+    task = SWEbenchTask(
+        "pytest-dev__pytest-7205",
+        "pytest-dev/pytest",
+        "fix",
+        "fake",
+        "a" * 40,
+        verification_command="exit 1",
+    )
     root = tmp_path / "artifacts"
     repair = SWEbenchRepairRunner(task, root)
     starts = 0
@@ -65,9 +73,17 @@ def test_validation_startup_error_keeps_patch_and_finishes_report(tmp_path, monk
     monkeypatch.setattr(module, "inspect_image", lambda *a: {"id": "pinned"})
     monkeypatch.setattr(module, "prepare_swebench_environment", lambda *a: None)
     monkeypatch.setattr(repair, "_check_base", lambda runner: None)
-    monkeypatch.setattr(module, "run", lambda *a, **kw: RunResult(
-        run_id=task.instance_id, finished=True, stop_reason="no_tool_calls", patch="saved patch", prompt_tokens=20,
-    ))
+    monkeypatch.setattr(
+        module,
+        "run",
+        lambda *a, **kw: RunResult(
+            run_id=task.instance_id,
+            finished=True,
+            stop_reason="no_tool_calls",
+            patch="saved patch",
+            prompt_tokens=20,
+        ),
+    )
     result = repair.run(object())
     assert result.execution_status == "completed"
     assert result.validation_status == "inconclusive"

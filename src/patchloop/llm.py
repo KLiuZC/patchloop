@@ -25,7 +25,9 @@ PRICES = {
 }
 
 
-def estimate_cost(model: str, prompt_tokens: int, cached_tokens: int, completion_tokens: int) -> float | None:
+def estimate_cost(
+    model: str, prompt_tokens: int, cached_tokens: int, completion_tokens: int
+) -> float | None:
     if model not in PRICES:
         return None
     fresh, cached, output = PRICES[model]
@@ -42,17 +44,26 @@ class LLM:
         cfg = PROVIDERS[provider]
         api_key = os.environ.get(cfg["key_env"])
         if not api_key:
-            raise RuntimeError(f"{cfg['key_env']} is not set; copy .env.example to .env and fill it in")
+            raise RuntimeError(
+                f"{cfg['key_env']} is not set; copy .env.example to .env and fill it in"
+            )
         self.provider = provider
         self.model = model or cfg["model"]
         self.temperature = temperature
         self._request_state = threading.local()
         request_state = self._request_state
+
         def observe_request(request):
             request_state.attempts = getattr(request_state, "attempts", 0) + 1
+
         # 429 / 5xx / connection errors are retried by the client with backoff
-        self.client = OpenAI(base_url=cfg["base_url"], api_key=api_key, max_retries=3, timeout=120.0,
-                             http_client=DefaultHttpxClient(event_hooks={"request": [observe_request]}))
+        self.client = OpenAI(
+            base_url=cfg["base_url"],
+            api_key=api_key,
+            max_retries=3,
+            timeout=120.0,
+            http_client=DefaultHttpxClient(event_hooks={"request": [observe_request]}),
+        )
 
     @property
     def last_http_attempts(self):
@@ -80,7 +91,9 @@ class LLM:
         self._request_state.attempts = 0
         self._request_state.usage = None
         self._request_state.response_received = False
-        response = self.client.chat.completions.create(model=self.model, messages=messages, **kwargs)
+        response = self.client.chat.completions.create(
+            model=self.model, messages=messages, **kwargs
+        )
         self._request_state.usage = getattr(response, "usage", None)
         self._request_state.response_received = True
         return response

@@ -74,7 +74,9 @@ def run(
             raise ValueError("command policy cwd must match the runner workdir")
         result.command_policy_counts = dict.fromkeys(COUNT_FIELDS, 0)
     traj_dir = Path(traj_dir)
-    system_prompt = build_system_prompt(runner.environment, runner.workdir, max_turns, explicit_finish)
+    system_prompt = build_system_prompt(
+        runner.environment, runner.workdir, max_turns, explicit_finish
+    )
     tools = [*TOOLS, FINISH_TOOL] if explicit_finish else TOOLS
     traj = Trajectory(
         traj_dir / f"{run_id}.jsonl",
@@ -103,7 +105,9 @@ def run(
     try:
         for turn in range(1, max_turns + 1):
             started = time.time()
-            reminder = budget_reminder(turn, max_turns, explicit_finish) if budget_reminders else None
+            reminder = (
+                budget_reminder(turn, max_turns, explicit_finish) if budget_reminders else None
+            )
             if reminder:
                 # All previous tool results are already in messages; never split a tool-call group.
                 messages.append(reminder)
@@ -118,16 +122,23 @@ def run(
                 if getattr(llm, "last_response_received", False):
                     result.turns = turn
                     turn_usage = _accumulate_usage(result, usage)
-                    traj.turn(turn=turn, assistant={"role": "assistant", "content": ""}, tools=[],
-                              usage=turn_usage, error="model response decoding failed",
-                              seconds=round(time.time() - started, 2))
+                    traj.turn(
+                        turn=turn,
+                        assistant={"role": "assistant", "content": ""},
+                        tools=[],
+                        usage=turn_usage,
+                        error="model response decoding failed",
+                        seconds=round(time.time() - started, 2),
+                    )
                 raise
             finally:
                 attempts = getattr(llm, "last_http_attempts", None)
                 if type(attempts) is int and attempts >= 0:
                     if result.http_attempts is not None:
                         result.http_attempts += attempts
-                    result.unreported_http_attempts += max(0, attempts - int(normalize_usage(usage) is not None))
+                    result.unreported_http_attempts += max(
+                        0, attempts - int(normalize_usage(usage) is not None)
+                    )
                 else:
                     result.http_attempts = None
             result.turns = turn
@@ -135,19 +146,26 @@ def run(
             try:
                 assistant = _assistant_message(msg)
             except (Exception, KeyboardInterrupt):
-                traj.turn(turn=turn, assistant={"role": "assistant", "content": ""}, tools=[],
-                          usage=turn_usage, error="assistant message normalization failed",
-                          seconds=round(time.time() - started, 2))
+                traj.turn(
+                    turn=turn,
+                    assistant={"role": "assistant", "content": ""},
+                    tools=[],
+                    usage=turn_usage,
+                    error="assistant message normalization failed",
+                    seconds=round(time.time() - started, 2),
+                )
                 raise
             messages.append(assistant)
             tool_records = []
             calls = msg.tool_calls or []
             submission = None
+
             def record_policy(event):
                 traj.command_policy(turn=turn, **event)
                 count_policy_event(result.command_policy_counts, event)
                 if on_policy:
                     on_policy({"turn": turn, **event})
+
             try:
                 for call in calls:
                     if explicit_finish and call.function.name == "finish":
@@ -161,7 +179,13 @@ def run(
                             else:
                                 output = "Submission accepted. Evaluation has not been performed by this tool."
                     else:
-                        output = _execute(call, runner, timeout, command_policy=command_policy, on_policy=record_policy)
+                        output = _execute(
+                            call,
+                            runner,
+                            timeout,
+                            command_policy=command_policy,
+                            on_policy=record_policy,
+                        )
                     messages.append({"role": "tool", "tool_call_id": call.id, "content": output})
                     tool_records.append(
                         {
@@ -230,10 +254,18 @@ def run(
             failure = failure or exc
             result.finished = False
             result.stop_reason = "error"
-            result.error += ("; " if result.error else "") + f"patch snapshot failed: {type(exc).__name__}: {exc}"
+            result.error += (
+                "; " if result.error else ""
+            ) + f"patch snapshot failed: {type(exc).__name__}: {exc}"
     result.seconds = round(time.time() - run_started, 1)
-    result.known_cost = estimate_cost(llm.model, result.prompt_tokens, result.cached_tokens, result.completion_tokens)
-    result.cost = result.known_cost if not result.missing_usage and not result.unreported_http_attempts and failure is None else None
+    result.known_cost = estimate_cost(
+        llm.model, result.prompt_tokens, result.cached_tokens, result.completion_tokens
+    )
+    result.cost = (
+        result.known_cost
+        if not result.missing_usage and not result.unreported_http_attempts and failure is None
+        else None
+    )
     try:
         traj.close(result)
     except KeyboardInterrupt as exc:

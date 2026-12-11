@@ -51,13 +51,18 @@ class IssueTaskService:
 
     def _replay(self, connection, submission: IssueTaskSubmission) -> IssueTaskResult | None:
         row = connection.execute(
-            "SELECT * FROM issue_task_requests WHERE request_id = ?", (str(submission.request_id),),
+            "SELECT * FROM issue_task_requests WHERE request_id = ?",
+            (str(submission.request_id),),
         ).fetchone()
         if row is None:
             return None
         if row["submission_json"] != submission.model_dump_json():
-            raise IssueTaskConflict("request_id was already used for a different task configuration")
-        saved = connection.execute("SELECT * FROM tasks WHERE task_id = ?", (row["task_id"],)).fetchone()
+            raise IssueTaskConflict(
+                "request_id was already used for a different task configuration"
+            )
+        saved = connection.execute(
+            "SELECT * FROM tasks WHERE task_id = ?", (row["task_id"],)
+        ).fetchone()
         if saved is None:
             raise IssueTaskConflict("Saved Issue task is unavailable")
         task = self.store._decode(saved)
@@ -78,20 +83,34 @@ class IssueTaskService:
         source = self.sources.get(preparation.source_id)
         if source is None:
             raise IssueTaskConflict("Prepared Issue source is unavailable")
-        if (source.repository.id != preparation.repository.id
-                or source.repository.full_name.casefold() != preparation.repository.full_name.casefold()):
+        if (
+            source.repository.id != preparation.repository.id
+            or source.repository.full_name.casefold() != preparation.repository.full_name.casefold()
+        ):
             raise IssueTaskConflict("Issue and prepared repository identities differ")
         root = Path(preparation.repo_path)
         _check_workdir(root, submission.workdir)
         now = datetime.now(timezone.utc)
         task = TaskRecord(
-            task_id=uuid4(), repo_path=preparation.repo_path, workdir=submission.workdir,
-            base_sha=preparation.base_sha, goal=submission.goal,
-            verification_command=submission.verification_command, execution=submission.execution,
-            path_policy=submission.path_policy, status="queued", created_at=now, updated_at=now,
-            source=TaskSource(preparation_id=preparation.preparation_id, issue=source,
-                              repo_path=preparation.repo_path, base_sha=preparation.base_sha,
-                              resolved_ref=preparation.resolved_ref, resolved_at=preparation.resolved_at),
+            task_id=uuid4(),
+            repo_path=preparation.repo_path,
+            workdir=submission.workdir,
+            base_sha=preparation.base_sha,
+            goal=submission.goal,
+            verification_command=submission.verification_command,
+            execution=submission.execution,
+            path_policy=submission.path_policy,
+            status="queued",
+            created_at=now,
+            updated_at=now,
+            source=TaskSource(
+                preparation_id=preparation.preparation_id,
+                issue=source,
+                repo_path=preparation.repo_path,
+                base_sha=preparation.base_sha,
+                resolved_ref=preparation.resolved_ref,
+                resolved_at=preparation.resolved_at,
+            ),
         )
         with self.store._connection() as connection:
             connection.execute("BEGIN IMMEDIATE")
@@ -105,9 +124,16 @@ class IssueTaskService:
             if latest != preparation:
                 raise IssueTaskConflict("Repository preparation changed during task creation")
             self.store._insert(connection, task)
-            connection.execute("""
+            connection.execute(
+                """
                 INSERT INTO issue_task_requests (request_id, task_id, preparation_id, submission_json)
                 VALUES (?, ?, ?, ?)
-            """, (str(submission.request_id), str(task.task_id), str(submission.preparation_id),
-                  submission.model_dump_json()))
+            """,
+                (
+                    str(submission.request_id),
+                    str(task.task_id),
+                    str(submission.preparation_id),
+                    submission.model_dump_json(),
+                ),
+            )
         return IssueTaskResult(task=task, replayed=False)

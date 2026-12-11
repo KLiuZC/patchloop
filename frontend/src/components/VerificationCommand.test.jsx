@@ -5,7 +5,10 @@ import userEvent from '@testing-library/user-event'
 import { afterEach, describe, expect, it, vi } from 'vitest'
 import VerificationCommand from './VerificationCommand'
 
-const command = readFileSync(resolve('../evals/profiles/github-flask-6146/verification_command.txt'), 'utf8').trimEnd()
+const command = readFileSync(
+  resolve('../evals/profiles/github-flask-6146/verification_command.txt'),
+  'utf8',
+).trimEnd()
 const shellScript = readFileSync(resolve('../evals/profiles/github-flask-6146/verify.sh'), 'utf8')
 const script = shellScript.slice("python - <<'PY'\n".length, -'PY\n'.length)
 
@@ -33,7 +36,10 @@ describe('verification command display', () => {
     const expand = screen.getByRole('button', { name: '展开全部' })
     expect(expand).toHaveAttribute('aria-expanded', 'false')
     await user.click(expand)
-    expect(screen.getByRole('button', { name: '收起代码' })).toHaveAttribute('aria-expanded', 'true')
+    expect(screen.getByRole('button', { name: '收起代码' })).toHaveAttribute(
+      'aria-expanded',
+      'true',
+    )
     expect(code.parentElement).toHaveClass('is-expanded')
     await user.click(screen.getByRole('button', { name: '收起代码' }))
     expect(code.parentElement).not.toHaveClass('is-expanded')
@@ -78,9 +84,16 @@ describe('verification command display', () => {
 
   it('renders source containing HTML as text and makes independent cards accessible', async () => {
     const html = 'echo "<img src=x onerror=alert(1)>"'
-    render(<><VerificationCommand command={html} /><VerificationCommand command="pytest -q" label="固定验证命令" /></>)
+    render(
+      <>
+        <VerificationCommand command={html} />
+        <VerificationCommand command="pytest -q" label="固定验证命令" />
+      </>,
+    )
     const region = screen.getByRole('region', { name: '验证命令', exact: true })
-    await waitFor(() => expect(within(region).getByLabelText('原始验证命令').querySelector('.token')).not.toBeNull())
+    await waitFor(() =>
+      expect(within(region).getByLabelText('原始验证命令').querySelector('.token')).not.toBeNull(),
+    )
     expect(sourceText(within(region).getByLabelText('原始验证命令'))).toBe(html)
     expect(region.querySelector('img')).toBeNull()
     expect(screen.getByRole('region', { name: '固定验证命令' })).toBeVisible()

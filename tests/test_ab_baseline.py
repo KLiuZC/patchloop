@@ -13,7 +13,11 @@ def git(root, *arguments, input_data=None):
     environment.update(GIT_CONFIG_NOSYSTEM="1", GIT_CONFIG_GLOBAL=os.devnull)
     return subprocess.run(
         ["git", "-c", "core.hooksPath=" + os.devnull, "-C", str(root), *arguments],
-        env=environment, check=True, stdout=subprocess.PIPE, stderr=subprocess.PIPE, input=input_data,
+        env=environment,
+        check=True,
+        stdout=subprocess.PIPE,
+        stderr=subprocess.PIPE,
+        input=input_data,
     ).stdout
 
 
@@ -41,8 +45,12 @@ def test_mode_only_builder_commit_normalizes_to_exact_clean_base(repository):
     base_tree = git(root, "rev-parse", base + "^{tree}").decode().strip()
     report = normalize_baseline(root, base)
     assert report == {
-        "status": "passed", "base_commit": base, "before_head": before,
-        "after_head": base, "base_tree": base_tree, "after_tree": base_tree,
+        "status": "passed",
+        "base_commit": base,
+        "before_head": before,
+        "after_head": base,
+        "base_tree": base_tree,
+        "after_tree": base_tree,
         "mode_changes": 1,
     }
     assert git(root, "rev-parse", "HEAD").decode().strip() == base
@@ -70,7 +78,13 @@ def snapshot(root):
         for name in directories + files:
             path = Path(parent) / name
             mode = path.lstat().st_mode
-            content = os.readlink(path) if path.is_symlink() else path.read_bytes() if path.is_file() else None
+            content = (
+                os.readlink(path)
+                if path.is_symlink()
+                else path.read_bytes()
+                if path.is_file()
+                else None
+            )
             entries[str(path.relative_to(root))] = (mode, content)
     return entries
 
@@ -90,7 +104,9 @@ def test_content_change_reverted_before_head_is_rejected_without_reset(repositor
     assert snapshot(root) == before
 
 
-@pytest.mark.parametrize("dirty", ["worktree", "index", "mode", "missing", "symlink", "assume", "skip", "stat"])
+@pytest.mark.parametrize(
+    "dirty", ["worktree", "index", "mode", "missing", "symlink", "assume", "skip", "stat"]
+)
 def test_dirty_or_hidden_tracked_state_is_rejected_without_mutation(repository, dirty):
     from patchloop.ab_baseline import normalize_baseline
 
@@ -112,7 +128,12 @@ def test_dirty_or_hidden_tracked_state_is_rejected_without_mutation(repository, 
         source.unlink()
         source.symlink_to("elsewhere")
     if dirty in {"assume", "skip"}:
-        git(root, "update-index", "--assume-unchanged" if dirty == "assume" else "--skip-worktree", "module.py")
+        git(
+            root,
+            "update-index",
+            "--assume-unchanged" if dirty == "assume" else "--skip-worktree",
+            "module.py",
+        )
     if dirty == "stat":
         git(root, "config", "core.trustctime", "false")
         os.utime(source, ns=(original_stat.st_atime_ns, original_stat.st_mtime_ns))
@@ -121,7 +142,9 @@ def test_dirty_or_hidden_tracked_state_is_rejected_without_mutation(repository, 
     assert snapshot(root) == before
 
 
-@pytest.mark.parametrize("payload_kind", ["valid", "dirty", "invalid_json", "missing", "list", "wrong_type"])
+@pytest.mark.parametrize(
+    "payload_kind", ["valid", "dirty", "invalid_json", "missing", "list", "wrong_type"]
+)
 def test_standalone_python_c_emits_only_the_json_report(repository, payload_kind, tmp_path):
     import patchloop.ab_baseline as baseline
 
@@ -143,7 +166,9 @@ def test_standalone_python_c_emits_only_the_json_report(repository, payload_kind
     before = snapshot(root)
     result = subprocess.run(
         [sys.executable, "-I", "-S", "-c", source, payload],
-        cwd=tmp_path, capture_output=True, text=True,
+        cwd=tmp_path,
+        capture_output=True,
+        text=True,
     )
     lines = result.stdout.splitlines()
     assert len(lines) == 1 and lines[0].startswith("PATCHLOOP_BASELINE_REPORT=")
@@ -156,7 +181,9 @@ def test_standalone_python_c_emits_only_the_json_report(repository, payload_kind
         assert snapshot(root) == before
 
 
-@pytest.mark.parametrize("layout", ["root_link", "git_link", "gitfile", "redirect", "index_link", "commondir"])
+@pytest.mark.parametrize(
+    "layout", ["root_link", "git_link", "gitfile", "redirect", "index_link", "commondir"]
+)
 def test_nonstandalone_or_symlink_layouts_are_rejected(repository, tmp_path, layout):
     from patchloop.ab_baseline import normalize_baseline
 
@@ -207,7 +234,9 @@ def test_checkout_filter_is_rejected_before_it_can_run(repository, tmp_path):
     assert snapshot(root) == before
 
 
-@pytest.mark.parametrize("change", ["content", "add", "delete", "rename", "file_type", "symlink", "gitlink"])
+@pytest.mark.parametrize(
+    "change", ["content", "add", "delete", "rename", "file_type", "symlink", "gitlink"]
+)
 def test_committed_content_path_and_type_changes_are_rejected(repository, change):
     from patchloop.ab_baseline import normalize_baseline
 
@@ -244,7 +273,9 @@ def test_committed_content_path_and_type_changes_are_rejected(repository, change
     assert snapshot(root) == before
 
 
-@pytest.mark.parametrize("invalid", ["short", "ref", "option", "missing", "tree", "tag", "unrelated"])
+@pytest.mark.parametrize(
+    "invalid", ["short", "ref", "option", "missing", "tree", "tag", "unrelated"]
+)
 def test_invalid_or_nonancestor_baselines_are_rejected(repository, invalid):
     from patchloop.ab_baseline import normalize_baseline
 
@@ -334,7 +365,9 @@ def test_nul_delimited_paths_and_unchanged_special_entries(repository):
     assert special.read_text() == "source\n"
 
 
-def test_hooks_fsmonitor_diff_and_environment_cannot_execute_or_redirect(repository, tmp_path, monkeypatch):
+def test_hooks_fsmonitor_diff_and_environment_cannot_execute_or_redirect(
+    repository, tmp_path, monkeypatch
+):
     from patchloop.ab_baseline import normalize_baseline
 
     root, base = repository
@@ -384,7 +417,11 @@ def test_empty_tree_path_addition_is_not_mistaken_for_an_empty_commit(repository
 
     root, base = repository
     empty = git(root, "mktree", input_data=b"").strip()
-    tree = git(root, "mktree", input_data=git(root, "ls-tree", base) + b"040000 tree " + empty + b"\tempty\n").strip()
+    tree = git(
+        root,
+        "mktree",
+        input_data=git(root, "ls-tree", base) + b"040000 tree " + empty + b"\tempty\n",
+    ).strip()
     commit = git(root, "commit-tree", tree.decode(), "-p", base, "-m", "empty directory").strip()
     git(root, "reset", "--hard", commit.decode())
     before = snapshot(root)

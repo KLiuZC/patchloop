@@ -10,8 +10,13 @@ function turnTools(record) {
   const tools = Array.isArray(record.tools) ? record.tools.filter(isObject) : []
   const calls = Array.isArray(record.assistant.tool_calls) ? record.assistant.tool_calls : []
   // A tool can fail before its output is logged; retain the corresponding call.
-  const missing = calls.filter((call) => isObject(call) && isObject(call.function)
-    && !tools.some((tool) => typeof call.id === 'string' && tool.id === call.id))
+  const missing = calls
+    .filter(
+      (call) =>
+        isObject(call) &&
+        isObject(call.function) &&
+        !tools.some((tool) => typeof call.id === 'string' && tool.id === call.id),
+    )
     .map((call) => ({ id: call.id, name: call.function.name, arguments: call.function.arguments }))
   return [...tools, ...missing].map((tool) => ({
     id: displayText(tool.id),
@@ -46,8 +51,11 @@ export function parseTrajectory(text) {
       continue
     }
     const usage = isObject(record.usage)
-      ? Object.fromEntries(['prompt_tokens', 'cached_tokens', 'completion_tokens', 'total_tokens']
-        .filter((key) => isNonnegative(record.usage[key])).map((key) => [key, record.usage[key]]))
+      ? Object.fromEntries(
+          ['prompt_tokens', 'cached_tokens', 'completion_tokens', 'total_tokens']
+            .filter((key) => isNonnegative(record.usage[key]))
+            .map((key) => [key, record.usage[key]]),
+        )
       : null
     result.turns.push({
       turn: record.turn,
@@ -76,7 +84,10 @@ export function parseDiff(text) {
       hunk = null
     } else if (match) {
       const [oldLine, oldLeft, newLine, newLeft] = [
-        Number(match[1]), Number(match[2] ?? 1), Number(match[3]), Number(match[4] ?? 1),
+        Number(match[1]),
+        Number(match[2] ?? 1),
+        Number(match[3]),
+        Number(match[4] ?? 1),
       ]
       hunk = null
       if ([oldLine, oldLeft, newLine, newLeft].every(Number.isSafeInteger)) {

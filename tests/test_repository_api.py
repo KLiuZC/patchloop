@@ -35,7 +35,9 @@ def unexpected_external_call(*args, **kwargs):
 
 def fake_resolve(source, ref):
     return ResolvedRepository(
-        repository=source.repository, ref=ref or "main", base_sha=SHA,
+        repository=source.repository,
+        ref=ref or "main",
+        base_sha=SHA,
         resolved_at=RESOLVED_AT,
     )
 
@@ -102,16 +104,30 @@ def seeded(app_factory, tmp_path):
     original = tmp_path / "original-repository"
     original.mkdir()
     (original / "README.md").write_text("existing task's repository\n")
-    tasks.create(TaskRecord(
-        task_id=uuid4(), repo_path=str(original), workdir=".", base_sha="b" * 40,
-        goal="Preserve this existing task", verification_command="must-not-run",
-        status="completed", created_at=RESOLVED_AT, updated_at=RESOLVED_AT,
-        finished_at=RESOLVED_AT, result={"patch": "existing result"}, validation_status="passed",
-    ))
+    tasks.create(
+        TaskRecord(
+            task_id=uuid4(),
+            repo_path=str(original),
+            workdir=".",
+            base_sha="b" * 40,
+            goal="Preserve this existing task",
+            verification_command="must-not-run",
+            status="completed",
+            created_at=RESOLVED_AT,
+            updated_at=RESOLVED_AT,
+            finished_at=RESOLVED_AT,
+            result={"patch": "existing result"},
+            validation_status="passed",
+        )
+    )
     before = original_rows(tasks)
     yield SimpleNamespace(
-        app=app, service=app.state.repository_service, tasks=tasks,
-        source=source, other_source=other_source, original=original,
+        app=app,
+        service=app.state.repository_service,
+        tasks=tasks,
+        source=source,
+        other_source=other_source,
+        original=original,
     )
     # Every success, failure, recovery and replay must leave imported inputs and
     # existing task rows intact, and must never create an executable task.
@@ -131,21 +147,29 @@ def payload(seeded, **overrides):
 
 def preparation_rows(seeded):
     with seeded.tasks._connection() as connection:
-        return [tuple(row) for row in connection.execute(
-            "SELECT * FROM repository_preparations ORDER BY preparation_id",
-        )]
+        return [
+            tuple(row)
+            for row in connection.execute(
+                "SELECT * FROM repository_preparations ORDER BY preparation_id",
+            )
+        ]
 
 
 def seed_interrupted(seeded, *, pinned=True):
     preparation_id = uuid4()
     record = RepositoryPreparation(
-        preparation_id=preparation_id, request_id=uuid4(), source_id=seeded.source.source_id,
-        repository=seeded.source.repository, requested_ref=None,
-        resolved_ref="main" if pinned else None, base_sha=SHA if pinned else None,
+        preparation_id=preparation_id,
+        request_id=uuid4(),
+        source_id=seeded.source.source_id,
+        repository=seeded.source.repository,
+        requested_ref=None,
+        resolved_ref="main" if pinned else None,
+        base_sha=SHA if pinned else None,
         resolved_at=RESOLVED_AT if pinned else None,
         clone_url="https://github.com/octocat/hello-world.git",
         repo_path=str(seeded.service.root / str(preparation_id) / "repo"),
-        created_at=RESOLVED_AT, updated_at=RESOLVED_AT,
+        created_at=RESOLVED_AT,
+        updated_at=RESOLVED_AT,
     )
     seeded.service.store.create(record)
     return record
@@ -214,14 +238,19 @@ def test_uuid_replay_preserves_entire_record_and_does_not_resolve_again(client, 
     # UUID spelling and an explicit null are the same request, not new work.
     equivalent = {
         "request_id": UUID(body["request_id"]).hex.upper(),
-        "source_id": "{" + body["source_id"].upper() + "}", "ref": None,
+        "source_id": "{" + body["source_id"].upper() + "}",
+        "ref": None,
     }
     replay = client.post("/repositories/prepare", json=equivalent)
     assert replay.status_code == 200, replay.text
     assert replay.json() == {"preparation": first.json()["preparation"], "replayed": True}
     assert replay.headers["location"] == first.headers["location"]
     assert preparation_rows(seeded) == before
-    assert seeded.service.resolver.resolve.call_count == seeded.service.checkout.prepare.call_count == 1
+    assert (
+        seeded.service.resolver.resolve.call_count
+        == seeded.service.checkout.prepare.call_count
+        == 1
+    )
     seeded.service.checkout.inspect.assert_not_called()
 
 
@@ -240,7 +269,11 @@ def test_request_key_with_different_inputs_returns_409_without_mutation(client, 
     response = client.post("/repositories/prepare", json=conflict)
     assert response.status_code == 409 and "request_id" in response.json()["detail"]
     assert preparation_rows(seeded) == before
-    assert seeded.service.resolver.resolve.call_count == seeded.service.checkout.prepare.call_count == 1
+    assert (
+        seeded.service.resolver.resolve.call_count
+        == seeded.service.checkout.prepare.call_count
+        == 1
+    )
 
 
 def test_unknown_source_and_preparation_return_404_without_consuming_key(client, seeded):
@@ -256,27 +289,45 @@ def test_unknown_source_and_preparation_return_404_without_consuming_key(client,
 
 def test_invalid_ids_refs_and_extra_fields_return_422_before_service_work(client, seeded):
     for change in (
-        {"request_id": "not-a-uuid"}, {"source_id": "not-a-uuid"},
-        {"ref": ""}, {"ref": "--upload-pack=malicious"}, {"ref": "HEAD~1"},
-        {"ref": "../outside"}, {"ref": 17}, {"repo_path": str(seeded.original)},
+        {"request_id": "not-a-uuid"},
+        {"source_id": "not-a-uuid"},
+        {"ref": ""},
+        {"ref": "--upload-pack=malicious"},
+        {"ref": "HEAD~1"},
+        {"ref": "../outside"},
+        {"ref": 17},
+        {"repo_path": str(seeded.original)},
     ):
         response = client.post("/repositories/prepare", json=payload(seeded, **change))
         assert response.status_code == 422, (change, response.text)
-    assert client.post("/repositories/prepare", json={"source_id": str(seeded.source.source_id)}).status_code == 422
+    assert (
+        client.post(
+            "/repositories/prepare", json={"source_id": str(seeded.source.source_id)}
+        ).status_code
+        == 422
+    )
     assert client.get("/repositories/not-a-uuid").status_code == 422
     assert preparation_rows(seeded) == []
     seeded.service.resolver.resolve.assert_not_called()
     seeded.service.checkout.prepare.assert_not_called()
 
 
-@pytest.mark.parametrize("stage,error,status", [
-    ("resolve", GitHubReadError(429, "rate limited", retry_after=30), 429),
-    ("resolve", GitHubReadError(504, "resolution timed out"), 504),
-    ("prepare", CheckoutError("checkout rejected"), 502),
-    ("prepare", OSError("disk is full"), 502),
-], ids=["rate-limit", "resolve-timeout", "checkout-error", "storage-error"])
-def test_failure_is_saved_with_status_and_replays_without_retry(client, seeded, stage, error, status):
-    operation = seeded.service.resolver.resolve if stage == "resolve" else seeded.service.checkout.prepare
+@pytest.mark.parametrize(
+    "stage,error,status",
+    [
+        ("resolve", GitHubReadError(429, "rate limited", retry_after=30), 429),
+        ("resolve", GitHubReadError(504, "resolution timed out"), 504),
+        ("prepare", CheckoutError("checkout rejected"), 502),
+        ("prepare", OSError("disk is full"), 502),
+    ],
+    ids=["rate-limit", "resolve-timeout", "checkout-error", "storage-error"],
+)
+def test_failure_is_saved_with_status_and_replays_without_retry(
+    client, seeded, stage, error, status
+):
+    operation = (
+        seeded.service.resolver.resolve if stage == "resolve" else seeded.service.checkout.prepare
+    )
     operation.side_effect = error
     body = payload(seeded)
     response = client.post("/repositories/prepare", json=body)
@@ -286,7 +337,9 @@ def test_failure_is_saved_with_status_and_replays_without_retry(client, seeded, 
     assert record["status"] == "failed" and record["error_status"] == status
     assert record["error"] == str(error) and record["finished_at"] is not None
     assert record["base_sha"] == (SHA if stage == "prepare" else None)
-    persisted = RepositoryPreparationStore(TaskStore(seeded.tasks.path)).get(UUID(record["preparation_id"]))
+    persisted = RepositoryPreparationStore(TaskStore(seeded.tasks.path)).get(
+        UUID(record["preparation_id"])
+    )
     assert persisted.model_dump(mode="json") == record
     before = preparation_rows(seeded)
     replay = client.post("/repositories/prepare", json=body)
@@ -313,7 +366,11 @@ def test_new_request_key_gets_distinct_preparation_and_checkout(client, seeded):
         assert (Path(record["repo_path"]) / "README.md").read_text() == CONTENTS
     assert client.get(first.headers["location"]).json()["preparation"] == a
     assert len(preparation_rows(seeded)) == 2
-    assert seeded.service.resolver.resolve.call_count == seeded.service.checkout.prepare.call_count == 2
+    assert (
+        seeded.service.resolver.resolve.call_count
+        == seeded.service.checkout.prepare.call_count
+        == 2
+    )
 
 
 def test_new_key_after_partial_checkout_failure_preserves_old_path(client, seeded):
@@ -355,7 +412,8 @@ def test_restart_preserves_ready_record_and_reports_local_edits(seeded, app_fact
         changed = client.get(location)
         assert changed.status_code == 200
         assert changed.json() == {
-            "preparation": record, "checkout_intact": False,
+            "preparation": record,
+            "checkout_intact": False,
             "reason": "Prepared working tree has local changes",
         }
         replay = client.post("/repositories/prepare", json=body)
@@ -385,8 +443,13 @@ def test_startup_recovers_interrupted_preparation_without_retrying(seeded, app_f
         assert state["reason"] == failed["error"]
         assert failed["base_sha"] == SHA and failed["repo_path"] == str(path)
         assert failed["created_at"] == interrupted.model_dump(mode="json")["created_at"]
-        replay = client.post("/repositories/prepare", json=payload(seeded, request_id=str(interrupted.request_id)))
-        assert replay.status_code == 200 and replay.json() == {"preparation": failed, "replayed": True}
+        replay = client.post(
+            "/repositories/prepare", json=payload(seeded, request_id=str(interrupted.request_id))
+        )
+        assert replay.status_code == 200 and replay.json() == {
+            "preparation": failed,
+            "replayed": True,
+        }
     # Recovery itself is idempotent, including its error and timestamps.
     with TestClient(app_factory()) as again:
         assert again.get(f"/repositories/{interrupted.preparation_id}").json() == state
@@ -408,9 +471,14 @@ def test_startup_does_not_recover_preparing_record_while_flock_is_active(seeded,
                 response = client.get(f"/repositories/{interrupted.preparation_id}")
                 assert response.status_code == 200
                 assert response.json() == {
-                    "preparation": interrupted.model_dump(mode="json"), "checkout_intact": None, "reason": "",
+                    "preparation": interrupted.model_dump(mode="json"),
+                    "checkout_intact": None,
+                    "reason": "",
                 }
-                replay = client.post("/repositories/prepare", json=payload(seeded, request_id=str(interrupted.request_id)))
+                replay = client.post(
+                    "/repositories/prepare",
+                    json=payload(seeded, request_id=str(interrupted.request_id)),
+                )
                 assert replay.status_code == 200 and replay.json()["replayed"] is True
                 assert replay.json()["preparation"] == interrupted.model_dump(mode="json")
                 assert preparation_rows(seeded) == before
@@ -419,7 +487,12 @@ def test_startup_does_not_recover_preparing_record_while_flock_is_active(seeded,
         finally:
             fcntl.flock(holder.fileno(), fcntl.LOCK_UN)
     with TestClient(app_factory()) as client:
-        assert client.get(f"/repositories/{interrupted.preparation_id}").json()["preparation"]["status"] == "failed"
+        assert (
+            client.get(f"/repositories/{interrupted.preparation_id}").json()["preparation"][
+                "status"
+            ]
+            == "failed"
+        )
 
 
 def test_same_key_replay_recovers_orphan_created_after_startup_without_network(client, seeded):
@@ -439,12 +512,22 @@ def test_same_key_replay_recovers_orphan_created_after_startup_without_network(c
     assert failed["status"] == "failed" and failed["error_status"] == 503
     assert "interrupt" in failed["error"].lower() and failed["finished_at"] is not None
     original = orphan.model_dump(mode="json")
-    for field in ("preparation_id", "request_id", "source_id", "repo_path", "base_sha",
-                  "resolved_ref", "resolved_at", "created_at"):
+    for field in (
+        "preparation_id",
+        "request_id",
+        "source_id",
+        "repo_path",
+        "base_sha",
+        "resolved_ref",
+        "resolved_at",
+        "created_at",
+    ):
         assert failed[field] == original[field]
     assert replay.headers["location"] == f"/repositories/{orphan.preparation_id}"
     assert client.get(replay.headers["location"]).json() == {
-        "preparation": failed, "checkout_intact": None, "reason": failed["error"],
+        "preparation": failed,
+        "checkout_intact": None,
+        "reason": failed["error"],
     }
     persisted = preparation_rows(seeded)
     assert client.post("/repositories/prepare", json=body).json() == replay.json()
@@ -456,11 +539,18 @@ def test_same_key_replay_recovers_orphan_created_after_startup_without_network(c
 
 @pytest.mark.parametrize("pause_at", ["resolve", "prepare"])
 def test_concurrent_apps_replay_same_key_and_reject_busy_key_without_duplicate_work(
-    client, seeded, app_factory, pause_at,
+    client,
+    seeded,
+    app_factory,
+    pause_at,
 ):
     entered, release = Event(), Event()
     body, competing = payload(seeded), payload(seeded)
-    operation = seeded.service.resolver.resolve if pause_at == "resolve" else seeded.service.checkout.prepare
+    operation = (
+        seeded.service.resolver.resolve
+        if pause_at == "resolve"
+        else seeded.service.checkout.prepare
+    )
     original = operation.side_effect
 
     def block(*args):
@@ -481,11 +571,18 @@ def test_concurrent_apps_replay_same_key_and_reject_busy_key_without_duplicate_w
                 assert preparing["status"] == "preparing"
                 assert preparing["base_sha"] == (SHA if pause_at == "prepare" else None)
                 state = other.get(replay.headers["location"])
-                assert state.json() == {"preparation": preparing, "checkout_intact": None, "reason": ""}
+                assert state.json() == {
+                    "preparation": preparing,
+                    "checkout_intact": None,
+                    "reason": "",
+                }
                 busy = other.post("/repositories/prepare", json=competing)
                 assert busy.status_code == 409, busy.text
                 assert seeded.service.store.get_for_request(UUID(competing["request_id"])) is None
-                assert other.post("/repositories/prepare", json={**body, "ref": "other"}).status_code == 409
+                assert (
+                    other.post("/repositories/prepare", json={**body, "ref": "other"}).status_code
+                    == 409
+                )
                 assert len(preparation_rows(seeded)) == 1
                 second.state.repository_service.resolver.resolve.assert_not_called()
                 second.state.repository_service.checkout.prepare.assert_not_called()
@@ -493,19 +590,31 @@ def test_concurrent_apps_replay_same_key_and_reject_busy_key_without_duplicate_w
                 completed = future.result(timeout=10)
                 assert completed.status_code == 201
                 ready = completed.json()["preparation"]
-                assert ready["status"] == "ready" and ready["preparation_id"] == preparing["preparation_id"]
-                assert other.post("/repositories/prepare", json=body).json() == {"preparation": ready, "replayed": True}
+                assert (
+                    ready["status"] == "ready"
+                    and ready["preparation_id"] == preparing["preparation_id"]
+                )
+                assert other.post("/repositories/prepare", json=body).json() == {
+                    "preparation": ready,
+                    "replayed": True,
+                }
                 # A busy response did not consume the competing request key.
                 assert other.post("/repositories/prepare", json=competing).status_code == 201
         finally:
             release.set()
             future.result(timeout=10)
-    assert seeded.service.resolver.resolve.call_count == seeded.service.checkout.prepare.call_count == 1
+    assert (
+        seeded.service.resolver.resolve.call_count
+        == seeded.service.checkout.prepare.call_count
+        == 1
+    )
     assert second.state.repository_service.checkout.prepare.call_count == 1
 
 
 @pytest.mark.parametrize("obstruction", ["directory", "symlink"])
-def test_existing_preparation_path_is_never_reused_or_followed(client, seeded, monkeypatch, obstruction):
+def test_existing_preparation_path_is_never_reused_or_followed(
+    client, seeded, monkeypatch, obstruction
+):
     preparation_id = uuid4()
     monkeypatch.setattr("patchloop.api.repositories.uuid4", lambda: preparation_id)
     seeded.service.root.mkdir()
@@ -544,7 +653,9 @@ def test_replaced_storage_root_symlink_cannot_write_to_original_repository(clien
     seeded.service.checkout.prepare.assert_not_called()
 
 
-def test_ancestor_replaced_during_resolution_cannot_create_storage_outside_root(client, seeded, tmp_path):
+def test_ancestor_replaced_during_resolution_cannot_create_storage_outside_root(
+    client, seeded, tmp_path
+):
     managed = tmp_path / "managed"
     managed.mkdir()
     outside = tmp_path / "outside"
@@ -604,7 +715,10 @@ def test_refreshed_default_branch_is_saved_without_rewriting_imported_source(cli
     refreshed = seeded.source.repository.model_copy(update={"default_branch": "stable"})
     seeded.service.resolver.resolve.side_effect = None
     seeded.service.resolver.resolve.return_value = ResolvedRepository(
-        repository=refreshed, ref="stable", base_sha=SHA, resolved_at=RESOLVED_AT,
+        repository=refreshed,
+        ref="stable",
+        base_sha=SHA,
+        resolved_at=RESOLVED_AT,
     )
     response = client.post("/repositories/prepare", json=payload(seeded))
     assert response.status_code == 201, response.text

@@ -8,10 +8,25 @@ def fake_instances():
     for repo in REPOS:
         for difficulty in DIFFICULTY_MIX:
             for i in range(10):
-                rows.append({"instance_id": f"{repo.split('/')[0]}__x-{difficulty[:2]}{i}", "repo": repo,
-                             "difficulty": difficulty, "version": "1.0"})
-    rows.append({"instance_id": "zz__unwanted-1", "repo": "zz/zz", "difficulty": "<15 min fix", "version": "1.0"})
-    rows.append({"instance_id": "a__x-hard", "repo": "a/a", "difficulty": ">4 hours", "version": "1.0"})
+                rows.append(
+                    {
+                        "instance_id": f"{repo.split('/')[0]}__x-{difficulty[:2]}{i}",
+                        "repo": repo,
+                        "difficulty": difficulty,
+                        "version": "1.0",
+                    }
+                )
+    rows.append(
+        {
+            "instance_id": "zz__unwanted-1",
+            "repo": "zz/zz",
+            "difficulty": "<15 min fix",
+            "version": "1.0",
+        }
+    )
+    rows.append(
+        {"instance_id": "a__x-hard", "repo": "a/a", "difficulty": ">4 hours", "version": "1.0"}
+    )
     return rows
 
 
@@ -21,7 +36,9 @@ def test_quotas_add_up_and_follow_the_mix():
 
 
 def test_selection_respects_mix_cap_repos_and_exclusions():
-    chosen = select_subset(fake_instances(), size=30, seed=3, repos=REPOS, cap=12, exclude=["a__x-<10"])
+    chosen = select_subset(
+        fake_instances(), size=30, seed=3, repos=REPOS, cap=12, exclude=["a__x-<10"]
+    )
     assert len(chosen) == 30
     by_difficulty = {d: sum(1 for c in chosen if c["difficulty"] == d) for d in DIFFICULTY_MIX}
     assert by_difficulty == quotas(30)

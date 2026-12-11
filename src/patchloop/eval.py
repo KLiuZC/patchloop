@@ -13,15 +13,24 @@ from typing import Callable
 
 from .baseline import single_shot
 from .command_runtime import (
-    COUNT_FIELDS, command_policy_metadata, count_policy_event,
-    swebench_command_policy, validate_command_policy,
+    COUNT_FIELDS,
+    command_policy_metadata,
+    count_policy_event,
+    swebench_command_policy,
+    validate_command_policy,
 )
 from .llm import LLM, estimate_cost
 from .loop import RunInterrupted, run
 from .eval_usage import normalize_usage, recover_usage
 from .prompts import TASK_TEMPLATE
-from .environment import (EnvironmentCheckError, MODULES, inspect_image, policy_metadata,
-                          prepare_swebench_environment, solver_runner)
+from .environment import (
+    EnvironmentCheckError,
+    MODULES,
+    inspect_image,
+    policy_metadata,
+    prepare_swebench_environment,
+    solver_runner,
+)
 
 DEFAULT_DATASET = "SWE-bench/SWE-bench_Verified"
 HARNESS_ALIASES = {
@@ -31,11 +40,17 @@ HARNESS_ALIASES = {
 }
 
 
-def load_instances(ids: list[str], dataset: str = DEFAULT_DATASET, split: str = "test") -> list[dict]:
+def load_instances(
+    ids: list[str], dataset: str = DEFAULT_DATASET, split: str = "test"
+) -> list[dict]:
     from datasets import load_dataset  # slow import, only needed here
 
     wanted = set(ids)
-    rows = {r["instance_id"]: r for r in load_dataset(dataset, split=split) if r["instance_id"] in wanted}
+    rows = {
+        r["instance_id"]: r
+        for r in load_dataset(dataset, split=split)
+        if r["instance_id"] in wanted
+    }
     missing = [i for i in ids if i not in rows]
     if missing:
         raise ValueError(f"not found in {dataset}: {missing}")
@@ -52,17 +67,24 @@ def read_id_file(path: Path) -> list[str]:
 
 
 def image_name(instance: dict) -> str:
-    name = instance.get("image") or f"swebench/sweb.eval.x86_64.{instance['instance_id'].replace('__', '_1776_')}"
+    name = (
+        instance.get("image")
+        or f"swebench/sweb.eval.x86_64.{instance['instance_id'].replace('__', '_1776_')}"
+    )
     return name if ":" in name.rsplit("/", 1)[-1] else name + ":latest"
 
 
 def image_present(image: str) -> bool:
-    return subprocess.run(["docker", "image", "inspect", image], capture_output=True).returncode == 0
+    return (
+        subprocess.run(["docker", "image", "inspect", image], capture_output=True).returncode == 0
+    )
 
 
 def task_text(instance: dict) -> str:
     # only the issue text: hints, the test patch and the test names stay hidden from the agent
-    return TASK_TEMPLATE.format(repo=instance["repo"], problem_statement=instance["problem_statement"].strip())
+    return TASK_TEMPLATE.format(
+        repo=instance["repo"], problem_statement=instance["problem_statement"].strip()
+    )
 
 
 @dataclass
@@ -126,24 +148,41 @@ def solve(
     interruption = None
     try:
         image = inspect_image(image_name(instance))
-        with solver_runner(image["id"], workdir="/testbed", platform=platform, memory=memory) as runner:
+        with solver_runner(
+            image["id"], workdir="/testbed", platform=platform, memory=memory
+        ) as runner:
             environment_report = prepare_swebench_environment(
-                runner, instance, traj_dir.parent / "environment" / f"{iid}.json", image,
+                runner,
+                instance,
+                traj_dir.parent / "environment" / f"{iid}.json",
+                image,
             )
             result.environment_status = "passed"
             if mode == "agent":
-                policy = swebench_command_policy(command_policy, instance, environment_report,
-                                                 getattr(runner, "workdir", "/testbed"))
+                policy = swebench_command_policy(
+                    command_policy,
+                    instance,
+                    environment_report,
+                    getattr(runner, "workdir", "/testbed"),
+                )
                 model_started = True
                 try:
                     r = run(
-                        task_text(instance), llm, runner,
-                        max_turns=max_turns, timeout=timeout, traj_dir=traj_dir, on_turn=on_turn, run_id=iid,
+                        task_text(instance),
+                        llm,
+                        runner,
+                        max_turns=max_turns,
+                        timeout=timeout,
+                        traj_dir=traj_dir,
+                        on_turn=on_turn,
+                        run_id=iid,
                         budget_reminders=budget_reminders,
                         explicit_finish=explicit_finish,
                         command_policy=policy,
                         capture_errors=True,
-                        on_policy=lambda event: count_policy_event(result.command_policy_counts, event),
+                        on_policy=lambda event: count_policy_event(
+                            result.command_policy_counts, event
+                        ),
                     )
                 except RunInterrupted as exc:
                     r = exc.result
@@ -153,22 +192,34 @@ def solve(
                 result.budget_reminders_sent = r.budget_reminders_sent
                 result.stop_reason, result.final_message = r.stop_reason, r.final_message
                 result.prompt_tokens, result.cached_tokens, result.completion_tokens = (
-                    r.prompt_tokens, r.cached_tokens, r.completion_tokens,
+                    r.prompt_tokens,
+                    r.cached_tokens,
+                    r.completion_tokens,
                 )
                 result.error = getattr(r, "error", "")
             elif mode == "single-shot":
                 model_started = True
                 result.model_calls_attempted = 1
+
                 def record_usage(usage):
                     result.turns = 1
                     counts = normalize_usage(usage)
                     result.usage_status = "recorded" if counts is not None else "incomplete"
                     for name, value in (counts or {}).items():
                         setattr(result, name, value)
-                patch, note, usage = single_shot(instance, llm, runner, record_path=traj_dir / f"{iid}.single-shot.json", on_usage=record_usage)
+
+                patch, note, usage = single_shot(
+                    instance,
+                    llm,
+                    runner,
+                    record_path=traj_dir / f"{iid}.single-shot.json",
+                    on_usage=record_usage,
+                )
                 result.turns, result.finished, result.note = 1, True, note
                 result.stop_reason = "single_shot"
-                result.patch_applied = bool(patch) if patch or note == "patch did not apply" else None
+                result.patch_applied = (
+                    bool(patch) if patch or note == "patch did not apply" else None
+                )
                 if patch:
                     (traj_dir / f"{iid}.patch").write_text(patch, encoding="utf-8")
             else:
@@ -200,13 +251,19 @@ def solve(
         result.usage_status = "not_started"
         result.cost = result.known_cost = 0.0
     else:
-        result.known_cost = estimate_cost(llm.model, result.prompt_tokens, result.cached_tokens, result.completion_tokens)
+        result.known_cost = estimate_cost(
+            llm.model, result.prompt_tokens, result.cached_tokens, result.completion_tokens
+        )
         result.http_attempts = getattr(llm, "last_http_attempts", None)
         if result.http_attempts is not None:
-            result.unreported_http_attempts = max(0, result.http_attempts - int(result.usage_status == "recorded"))
+            result.unreported_http_attempts = max(
+                0, result.http_attempts - int(result.usage_status == "recorded")
+            )
         if result.unreported_http_attempts:
             result.usage_status = "incomplete"
-        result.cost = result.known_cost if result.usage_status == "recorded" and not result.error else None
+        result.cost = (
+            result.known_cost if result.usage_status == "recorded" and not result.error else None
+        )
         if result.error:
             result.usage_status = "incomplete"
     if interruption is not None:
@@ -244,11 +301,21 @@ def evaluate(
         raise ValueError("--explicit-finish requires --mode agent")
     out_dir.mkdir(parents=True, exist_ok=True)
     config = _evaluation_config(
-        instances, llm, dataset=dataset, mode=mode, max_turns=max_turns, timeout=timeout,
-        workers=workers, memory=memory, judge_workers=judge_workers, budget_reminders=budget_reminders,
+        instances,
+        llm,
+        dataset=dataset,
+        mode=mode,
+        max_turns=max_turns,
+        timeout=timeout,
+        workers=workers,
+        memory=memory,
+        judge_workers=judge_workers,
+        budget_reminders=budget_reminders,
         explicit_finish=explicit_finish,
         command_policy=command_policy_metadata(command_policy),
-        command_policy_targets={row["instance_id"]: list(MODULES.get(row.get("repo"), ())) for row in instances},
+        command_policy_targets={
+            row["instance_id"]: list(MODULES.get(row.get("repo"), ())) for row in instances
+        },
     )
     _save_run_config(out_dir, config)
     started_at = datetime.now(timezone.utc).isoformat()
@@ -271,19 +338,33 @@ def evaluate(
         interrupted = None
         try:
             result, patch = solve(
-                instance, llm, mode, max_turns, timeout, traj_dir,
-                memory=memory, on_turn=on_turn, budget_reminders=budget_reminders,
+                instance,
+                llm,
+                mode,
+                max_turns,
+                timeout,
+                traj_dir,
+                memory=memory,
+                on_turn=on_turn,
+                budget_reminders=budget_reminders,
                 explicit_finish=explicit_finish,
                 command_policy=command_policy,
             )
         except SolveInterrupted as exc:
             result, patch, interrupted = exc.result, exc.patch, exc
         with lock:
-            _append_jsonl(predictions_path, {"instance_id": iid, "model_name_or_path": run_id, "model_patch": patch})
+            _append_jsonl(
+                predictions_path,
+                {"instance_id": iid, "model_name_or_path": run_id, "model_patch": patch},
+            )
             _append_jsonl(results_path, asdict(result))
         if interrupted is not None:
             raise interrupted
-        outcome = f"error {result.error}" if result.error else f"{result.turns} turns, patch {result.patch_lines} lines"
+        outcome = (
+            f"error {result.error}"
+            if result.error
+            else f"{result.turns} turns, patch {result.patch_lines} lines"
+        )
         log(f"< {iid}: {outcome} ({result.seconds}s)")
         return result
 
@@ -305,25 +386,45 @@ def evaluate(
     judgeable = [r for r in ordered if r.environment_status != "failed"]
     if judge and judgeable and interruption is None:
         by_id = {i["instance_id"]: i for i in instances}
-        missing = [r.instance_id for r in judgeable if not image_present(image_name(by_id[r.instance_id]))]
+        missing = [
+            r.instance_id for r in judgeable if not image_present(image_name(by_id[r.instance_id]))
+        ]
         if missing:
-            log(f"{len(missing)} image(s) missing locally; the harness will build them from the task repo")
+            log(
+                f"{len(missing)} image(s) missing locally; the harness will build them from the task repo"
+            )
         else:
             # with a task repo the harness rebuilds every image, whether or not it already exists
             task_repo = None
         try:
             verdicts, harness_run_id = judge_predictions(
-                predictions_path, [r.instance_id for r in judgeable], run_id, dataset, harness_dir, task_repo, judge_workers, log,
+                predictions_path,
+                [r.instance_id for r in judgeable],
+                run_id,
+                dataset,
+                harness_dir,
+                task_repo,
+                judge_workers,
+                log,
             )
         except (OSError, ValueError, RuntimeError, KeyboardInterrupt) as exc:
             if isinstance(exc, KeyboardInterrupt):
                 interruption = exc
-            verdicts = {row.instance_id: {"resolved": None, "patch_applied": None, "status": "error",
-                                         "error": f"{type(exc).__name__}: {exc}"} for row in judgeable}
+            verdicts = {
+                row.instance_id: {
+                    "resolved": None,
+                    "patch_applied": None,
+                    "status": "error",
+                    "error": f"{type(exc).__name__}: {exc}",
+                }
+                for row in judgeable
+            }
         for r in ordered:
             if r.instance_id in verdicts:
                 r.resolved = verdicts[r.instance_id]["resolved"]
-                r.grading_status = verdicts[r.instance_id].get("status", "passed" if r.resolved else "failed")
+                r.grading_status = verdicts[r.instance_id].get(
+                    "status", "passed" if r.resolved else "failed"
+                )
                 r.grading_error = verdicts[r.instance_id].get("error", "")
                 if verdicts[r.instance_id]["patch_applied"] is not None:
                     r.patch_applied = verdicts[r.instance_id]["patch_applied"]
@@ -334,9 +435,15 @@ def evaluate(
     summary["explicit_finish"] = explicit_finish
     summary["command_policy"] = command_policy
     summary["planned_instances"] = len(instances)
-    summary["pending_instance_ids"] = [item["instance_id"] for item in instances if item["instance_id"] not in results]
+    summary["pending_instance_ids"] = [
+        item["instance_id"] for item in instances if item["instance_id"] not in results
+    ]
     if not judge:
-        summary["requires_review"] = bool(summary["environment_failures"] or summary["unknown_cost_instances"] or summary["errors"])
+        summary["requires_review"] = bool(
+            summary["environment_failures"]
+            or summary["unknown_cost_instances"]
+            or summary["errors"]
+        )
     if summary["pending_instance_ids"]:
         summary["requires_review"] = True
         summary["resolve_rate"] = None
@@ -350,7 +457,9 @@ def evaluate(
     }
     if interruption is not None:
         summary["requires_review"] = True
-    (out_dir / "summary.json").write_text(json.dumps(summary, indent=2, ensure_ascii=False), encoding="utf-8")
+    (out_dir / "summary.json").write_text(
+        json.dumps(summary, indent=2, ensure_ascii=False), encoding="utf-8"
+    )
     if interruption is not None:
         raise interruption
     return summary
@@ -363,17 +472,22 @@ def _evaluation_config(instances: list[dict], llm: LLM, **settings) -> dict:
     selected = json.dumps(instances, sort_keys=True, ensure_ascii=False).encode()
     return {
         "schema_version": 1,
-        "provider": llm.provider, "model": llm.model,
+        "provider": llm.provider,
+        "model": llm.model,
         "temperature": llm.temperature,
         "max_tokens": None,
         "api_timeout_seconds": getattr(llm.client.timeout, "read", llm.client.timeout),
         "api_max_retries": llm.client.max_retries,
-        "platform": "linux/amd64", "container_cpus": 2.0, "container_network": "none",
+        "platform": "linux/amd64",
+        "container_cpus": 2.0,
+        "container_network": "none",
         "environment_policy": policy_metadata(),
         **settings,
         "instance_ids": [i["instance_id"] for i in instances],
         "selected_instances_sha256": hashlib.sha256(selected).hexdigest(),
-        "source_sha256": {p.name: hashlib.sha256(p.read_bytes()).hexdigest() for p in sorted(source.glob("*.py"))},
+        "source_sha256": {
+            p.name: hashlib.sha256(p.read_bytes()).hexdigest() for p in sorted(source.glob("*.py"))
+        },
         "uv_lock_sha256": hashlib.sha256(lock.read_bytes()).hexdigest() if lock.exists() else None,
         "python_version": platform.python_version(),
         "packages": {name: version(name) for name in ("openai", "datasets", "typer")},
@@ -385,13 +499,28 @@ def _save_run_config(out_dir: Path, config: dict) -> None:
     if path.exists():
         previous = json.loads(path.read_text(encoding="utf-8"))
         if previous["config"] != config:
-            raise ValueError("run configuration or source changed; use a new --run-id to keep experiments separate")
-    elif any((out_dir / name).exists() for name in ("predictions.jsonl", "results.jsonl", "summary.json")):
-        raise ValueError("existing run has no run_config.json; use a new --run-id instead of mixing legacy results")
+            raise ValueError(
+                "run configuration or source changed; use a new --run-id to keep experiments separate"
+            )
+    elif any(
+        (out_dir / name).exists() for name in ("predictions.jsonl", "results.jsonl", "summary.json")
+    ):
+        raise ValueError(
+            "existing run has no run_config.json; use a new --run-id instead of mixing legacy results"
+        )
     else:
-        path.write_text(json.dumps({
-            "created_at": datetime.now(timezone.utc).isoformat(), "config": config,
-        }, ensure_ascii=False, indent=2) + "\n", encoding="utf-8")
+        path.write_text(
+            json.dumps(
+                {
+                    "created_at": datetime.now(timezone.utc).isoformat(),
+                    "config": config,
+                },
+                ensure_ascii=False,
+                indent=2,
+            )
+            + "\n",
+            encoding="utf-8",
+        )
 
 
 def judge_predictions(
@@ -406,7 +535,10 @@ def judge_predictions(
 ) -> tuple[dict[str, dict], str]:
     """Grade immutable predictions and retain unknown results on harness errors."""
     from .eval_grading import grade_predictions
-    return grade_predictions(predictions_path, instance_ids, run_id, dataset, harness_dir, task_repo, workers, log)
+
+    return grade_predictions(
+        predictions_path, instance_ids, run_id, dataset, harness_dir, task_repo, workers, log
+    )
 
 
 def summarize(results: list[InstanceResult], run_id: str, mode: str, llm: LLM) -> dict:
@@ -415,7 +547,9 @@ def summarize(results: list[InstanceResult], run_id: str, mode: str, llm: LLM) -
     environment_failures = sum(r.environment_status == "failed" for r in results)
     grading_errors = sum(row.grading_status == "error" for row in results)
     unknown_costs = sum(row.cost is None for row in results)
-    known_cost = sum(row.known_cost if row.known_cost is not None else row.cost or 0 for row in results)
+    known_cost = sum(
+        row.known_cost if row.known_cost is not None else row.cost or 0 for row in results
+    )
     return {
         "run_id": run_id,
         "mode": mode,
@@ -424,17 +558,32 @@ def summarize(results: list[InstanceResult], run_id: str, mode: str, llm: LLM) -
         "instances": len(results),
         "judged": len(judged),
         "resolved": resolved,
-        "resolve_rate": round(resolved / len(results), 3) if judged and len(judged) == len(results) and not environment_failures and not grading_errors else None,
+        "resolve_rate": round(resolved / len(results), 3)
+        if judged
+        and len(judged) == len(results)
+        and not environment_failures
+        and not grading_errors
+        else None,
         "errors": sum(1 for r in results if r.error),
         "environment_failures": environment_failures,
         "grading_errors": grading_errors,
         "unknown_cost_instances": unknown_costs,
         "known_cost_cny": round(known_cost, 3),
-        "model_calls_attempted": sum(row.model_calls_attempted for row in results) if all(row.model_calls_attempted is not None for row in results) else None,
+        "model_calls_attempted": sum(row.model_calls_attempted for row in results)
+        if all(row.model_calls_attempted is not None for row in results)
+        else None,
         "unreported_http_attempts": sum(row.unreported_http_attempts for row in results),
-        "requires_review": bool(environment_failures or grading_errors or unknown_costs or any(row.error for row in results) or len(judged) != len(results)),
-        "command_policy_counts": {name: sum(row.command_policy_counts.get(name, 0) for row in results)
-                                  for name in COUNT_FIELDS},
+        "requires_review": bool(
+            environment_failures
+            or grading_errors
+            or unknown_costs
+            or any(row.error for row in results)
+            or len(judged) != len(results)
+        ),
+        "command_policy_counts": {
+            name: sum(row.command_policy_counts.get(name, 0) for row in results)
+            for name in COUNT_FIELDS
+        },
         "prompt_tokens": sum(r.prompt_tokens for r in results),
         "cached_tokens": sum(r.cached_tokens for r in results),
         "completion_tokens": sum(r.completion_tokens for r in results),
@@ -465,7 +614,9 @@ def _turn_logger(iid: str, log: Callable[[str], None], explicit_finish: bool = F
 def _read_jsonl(path: Path) -> list[dict]:
     if not path.exists():
         return []
-    return [json.loads(line) for line in path.read_text(encoding="utf-8").splitlines() if line.strip()]
+    return [
+        json.loads(line) for line in path.read_text(encoding="utf-8").splitlines() if line.strip()
+    ]
 
 
 def _append_jsonl(path: Path, record: dict) -> None:

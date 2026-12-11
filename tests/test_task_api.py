@@ -10,7 +10,9 @@ from patchloop.api import create_app
 
 
 def git(repo, *args):
-    return subprocess.run(["git", *args], cwd=repo, text=True, capture_output=True, check=True).stdout.strip()
+    return subprocess.run(
+        ["git", *args], cwd=repo, text=True, capture_output=True, check=True
+    ).stdout.strip()
 
 
 @pytest.fixture
@@ -43,15 +45,25 @@ def payload(repository, **overrides):
     }
 
 
-def test_submit_and_query_freeze_git_base_without_running_commands(client, repository, tmp_path, monkeypatch):
+def test_submit_and_query_freeze_git_base_without_running_commands(
+    client, repository, tmp_path, monkeypatch
+):
     import patchloop.llm
     import patchloop.repair.runner
 
-    monkeypatch.setattr(patchloop.llm, "LLM", lambda *a, **kw: pytest.fail("API must not call a model"))
-    monkeypatch.setattr(patchloop.repair.runner.RepairRunner, "run", lambda *a, **kw: pytest.fail("worker not enabled"))
+    monkeypatch.setattr(
+        patchloop.llm, "LLM", lambda *a, **kw: pytest.fail("API must not call a model")
+    )
+    monkeypatch.setattr(
+        patchloop.repair.runner.RepairRunner,
+        "run",
+        lambda *a, **kw: pytest.fail("worker not enabled"),
+    )
     marker = tmp_path / "command-must-not-run"
     before = git(repository, "rev-parse", "HEAD")
-    submitted = client.post("/tasks", json=payload(repository / "example", verification_command=f"touch {marker}"))
+    submitted = client.post(
+        "/tasks", json=payload(repository / "example", verification_command=f"touch {marker}")
+    )
     assert submitted.status_code == 201, submitted.text
     record = submitted.json()
     assert record["status"] == "queued"
@@ -120,17 +132,20 @@ def test_invalid_os_paths_return_validation_error(client, path):
     assert response.status_code == 422, response.text
 
 
-@pytest.mark.parametrize("invalid", [
-    {"goal": " \n "},
-    {"goal": 42},
-    {"verification_command": ""},
-    {"verification_command": "echo\x00broken"},
-    {"repo_path": ""},
-    {"base_sha": "not-a-real-revision"},
-    {"base_sha": "--help"},
-    {"status": "completed"},
-    {"task_id": "user-supplied-id"},
-])
+@pytest.mark.parametrize(
+    "invalid",
+    [
+        {"goal": " \n "},
+        {"goal": 42},
+        {"verification_command": ""},
+        {"verification_command": "echo\x00broken"},
+        {"repo_path": ""},
+        {"base_sha": "not-a-real-revision"},
+        {"base_sha": "--help"},
+        {"status": "completed"},
+        {"task_id": "user-supplied-id"},
+    ],
+)
 def test_invalid_submission_is_not_saved(client, repository, invalid):
     response = client.post("/tasks", json=payload(repository, **invalid))
     assert response.status_code == 422, response.text
@@ -156,7 +171,9 @@ def test_missing_task_returns_404(client):
 
 def test_simultaneous_submissions_are_persisted(client, repository):
     with ThreadPoolExecutor(max_workers=4) as pool:
-        responses = list(pool.map(lambda _: client.post("/tasks", json=payload(repository)), range(8)))
+        responses = list(
+            pool.map(lambda _: client.post("/tasks", json=payload(repository)), range(8))
+        )
     assert all(response.status_code == 201 for response in responses)
     ids = {response.json()["task_id"] for response in responses}
     assert len(ids) == 8
@@ -177,7 +194,9 @@ def test_unavailable_database_does_not_return_false_success(client, repository, 
 def test_execution_configuration_is_frozen_at_submission(client, repository, monkeypatch):
     from patchloop.llm import PROVIDERS
 
-    response = client.post("/tasks", json=payload(repository, execution={"image": "patchloop-toy", "provider": "glm"}))
+    response = client.post(
+        "/tasks", json=payload(repository, execution={"image": "patchloop-toy", "provider": "glm"})
+    )
     assert response.status_code == 201
     record = response.json()
     expected_model = PROVIDERS["glm"]["model"]
@@ -186,11 +205,19 @@ def test_execution_configuration_is_frozen_at_submission(client, repository, mon
     assert client.get(f"/tasks/{record['task_id']}").json()["execution"]["model"] == expected_model
 
 
-@pytest.mark.parametrize("execution", [
-    {}, {"image": " "}, {"image": "bad\x00image"}, {"image": "toy", "provider": "unknown"},
-    {"image": "toy", "max_model_calls": 0}, {"image": "toy", "command_timeout_seconds": -1},
-    {"image": "toy", "verification_timeout_seconds": 0}, {"image": "toy", "memory_mb": 0},
-    {"image": "toy", "api_key": "must-not-be-stored"},
-])
+@pytest.mark.parametrize(
+    "execution",
+    [
+        {},
+        {"image": " "},
+        {"image": "bad\x00image"},
+        {"image": "toy", "provider": "unknown"},
+        {"image": "toy", "max_model_calls": 0},
+        {"image": "toy", "command_timeout_seconds": -1},
+        {"image": "toy", "verification_timeout_seconds": 0},
+        {"image": "toy", "memory_mb": 0},
+        {"image": "toy", "api_key": "must-not-be-stored"},
+    ],
+)
 def test_invalid_execution_configuration_is_rejected(client, repository, execution):
     assert client.post("/tasks", json=payload(repository, execution=execution)).status_code == 422

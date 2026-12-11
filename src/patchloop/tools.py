@@ -32,7 +32,11 @@ FINISH_TOOL = {
         "parameters": {
             "type": "object",
             "properties": {
-                "summary": {"type": "string", "minLength": 1, "description": "A brief, non-empty task summary."},
+                "summary": {
+                    "type": "string",
+                    "minLength": 1,
+                    "description": "A brief, non-empty task summary.",
+                },
             },
             "required": ["summary"],
             "additionalProperties": False,

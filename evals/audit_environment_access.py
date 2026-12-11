@@ -3,6 +3,7 @@
 This is an evidence index, not a complete shell interpreter or a clean-room proof.
 Run from the repository root; existing trajectories and verdicts are never edited.
 """
+
 import argparse
 import hashlib
 import json
@@ -24,7 +25,10 @@ def content_read(command, output):
     # A file read must return source lines. Listings and failed probes remain
     # recorded as observations, but never count as confirmed content exposure.
     reader = re.search(r"\b(?:grep|sed|cat|awk|head|tail)\b", command)
-    source = re.search(r"(?m)^(?:\d+[:-])?\s*(?:def |class |from |import |return |assert |assert_\w+\(|[\w.]+\s*=)", output)
+    source = re.search(
+        r"(?m)^(?:\d+[:-])?\s*(?:def |class |from |import |return |assert |assert_\w+\(|[\w.]+\s*=)",
+        output,
+    )
     return bool(reader and source and ".py" in command)
 
 
@@ -58,30 +62,51 @@ def build_inventory(results_root):
                         if not isinstance(command, str) or KNOWN_CACHE not in command:
                             continue
                         output = str(tool.get("output", ""))
-                        observations.append({
-                            "line": line_number, "turn": event.get("turn"), "tool_call_id": tool.get("id"),
-                            "command": command, "content_returned": content_read(command, output),
-                            "output_sha256": hashlib.sha256(output.encode()).hexdigest(),
-                            "output_excerpt": output[:400],
-                        })
+                        observations.append(
+                            {
+                                "line": line_number,
+                                "turn": event.get("turn"),
+                                "tool_call_id": tool.get("id"),
+                                "command": command,
+                                "content_returned": content_read(command, output),
+                                "output_sha256": hashlib.sha256(output.encode()).hexdigest(),
+                                "output_excerpt": output[:400],
+                            }
+                        )
                 if not observations:
                     continue
                 exposed = any(o["content_returned"] for o in observations)
                 exposed_attempts += exposed
                 exposed_successes += exposed and resolved is True
-                attempts.append({
-                    "group": group, "run_id": name, "instance_id": iid, "resolved": resolved,
-                    "content_exposure": exposed, "trajectory": f"evals/results/{name}/traj/{iid}.jsonl",
-                    "trajectory_sha256": hashlib.sha256(trajectory.read_bytes()).hexdigest(),
-                    "summary_sha256": hashlib.sha256(summary_path.read_bytes()).hexdigest(),
-                    "harness_run_id": summary["harness_run_id"], "observations": observations,
-                })
-        groups[group] = {"attempts": total, "resolved": successes, "exposed_attempts": exposed_attempts,
-                         "exposed_successes": exposed_successes,
-                         "original_rate": successes / total,
-                         "sensitivity_rate": (successes - exposed_successes) / total}
-    return {"schema_version": 1, "scope": "explicit source reads from the known xarray 2025.4.0 cache",
-            "known_cache": KNOWN_CACHE, "groups": groups, "attempts": attempts}
+                attempts.append(
+                    {
+                        "group": group,
+                        "run_id": name,
+                        "instance_id": iid,
+                        "resolved": resolved,
+                        "content_exposure": exposed,
+                        "trajectory": f"evals/results/{name}/traj/{iid}.jsonl",
+                        "trajectory_sha256": hashlib.sha256(trajectory.read_bytes()).hexdigest(),
+                        "summary_sha256": hashlib.sha256(summary_path.read_bytes()).hexdigest(),
+                        "harness_run_id": summary["harness_run_id"],
+                        "observations": observations,
+                    }
+                )
+        groups[group] = {
+            "attempts": total,
+            "resolved": successes,
+            "exposed_attempts": exposed_attempts,
+            "exposed_successes": exposed_successes,
+            "original_rate": successes / total,
+            "sensitivity_rate": (successes - exposed_successes) / total,
+        }
+    return {
+        "schema_version": 1,
+        "scope": "explicit source reads from the known xarray 2025.4.0 cache",
+        "known_cache": KNOWN_CACHE,
+        "groups": groups,
+        "attempts": attempts,
+    }
 
 
 if __name__ == "__main__":

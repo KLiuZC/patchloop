@@ -10,11 +10,21 @@ from .source_models import GitHubRepository
 
 def validate_ref(value: str) -> str:
     # A branch, tag or full SHA, not a Git revision expression or an option.
-    if (not value or len(value) > 200 or value.startswith(("-", "/"))
-            or value.endswith(("/", ".")) or ".." in value or "//" in value
-            or any(char.isspace() or ord(char) < 32 or ord(char) == 127 or char in "~^:?*[\\" for char in value)
-            or "@{" in value or value == "@"
-            or any(part.startswith(".") or part.endswith(".lock") for part in value.split("/"))):
+    if (
+        not value
+        or len(value) > 200
+        or value.startswith(("-", "/"))
+        or value.endswith(("/", "."))
+        or ".." in value
+        or "//" in value
+        or any(
+            char.isspace() or ord(char) < 32 or ord(char) == 127 or char in "~^:?*[\\"
+            for char in value
+        )
+        or "@{" in value
+        or value == "@"
+        or any(part.startswith(".") or part.endswith(".lock") for part in value.split("/"))
+    ):
         raise ValueError("ref must be a branch, tag or full commit SHA, not a revision expression")
     return value
 

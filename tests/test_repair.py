@@ -37,7 +37,9 @@ def test_repair_runner_validates_a_patch_from_a_clean_base(tmp_path):
     git(tmp_path, "init", "-q")
     git(tmp_path, "config", "user.email", "test@example.com")
     git(tmp_path, "config", "user.name", "test")
-    (tmp_path / "calc.py").write_text("def parse_version(s):\n    return tuple(int(p) for p in s.split('.'))\n")
+    (tmp_path / "calc.py").write_text(
+        "def parse_version(s):\n    return tuple(int(p) for p in s.split('.'))\n"
+    )
     (tmp_path / "test_calc.py").write_text(
         "from calc import parse_version\n\n"
         "def test_version():\n    assert parse_version('v1.2') == (1, 2)\n"
@@ -46,7 +48,9 @@ def test_repair_runner_validates_a_patch_from_a_clean_base(tmp_path):
     git(tmp_path, "commit", "-qm", "base")
     base_sha = git(tmp_path, "rev-parse", "HEAD").stdout.strip()
 
-    fixed_source = "def parse_version(s):\n    return tuple(int(p) for p in s.removeprefix('v').split('.'))\n"
+    fixed_source = (
+        "def parse_version(s):\n    return tuple(int(p) for p in s.removeprefix('v').split('.'))\n"
+    )
     edit = json.dumps({"cmd": f"cat > calc.py <<'EOF'\n{fixed_source}EOF"})
     task = RepairTask(
         task_id="toy-version-parser-001",
@@ -56,11 +60,17 @@ def test_repair_runner_validates_a_patch_from_a_clean_base(tmp_path):
         verification=VerificationProfile(id="pytest", command=f"{sys.executable} -m pytest -q"),
         explicit_finish=True,
     )
-    llm = ScriptedLLM([
-        response(tool_call("edit", "bash", edit)),
-        response(tool_call("test", "bash", json.dumps({"cmd": "pytest -q"}))),
-        response(tool_call("finish", "finish", json.dumps({"summary": "Fixed version prefix handling."}))),
-    ])
+    llm = ScriptedLLM(
+        [
+            response(tool_call("edit", "bash", edit)),
+            response(tool_call("test", "bash", json.dumps({"cmd": "pytest -q"}))),
+            response(
+                tool_call(
+                    "finish", "finish", json.dumps({"summary": "Fixed version prefix handling."})
+                )
+            ),
+        ]
+    )
 
     result = RepairRunner(
         task,
@@ -80,7 +90,11 @@ def test_repair_runner_validates_a_patch_from_a_clean_base(tmp_path):
     assert validation["baseline"]["status"] == "failed"
     assert validation["baseline"]["exit_code"] == 1
     assert validation["candidate"]["status"] == "passed"
-    assert (tmp_path / "calc.py").read_text().startswith("def parse_version(s):\n    return tuple(int(p)")
+    assert (
+        (tmp_path / "calc.py")
+        .read_text()
+        .startswith("def parse_version(s):\n    return tuple(int(p)")
+    )
     assert git(tmp_path, "status", "--porcelain").stdout == ""
     for name in ["task.json", "events.jsonl", "patch.diff", "validation.json", "summary.json"]:
         assert (tmp_path.parent / "repair-artifacts" / name).exists(), name
@@ -91,7 +105,9 @@ def make_repo(tmp_path):
     git(tmp_path, "config", "user.email", "test@example.com")
     git(tmp_path, "config", "user.name", "test")
     (tmp_path / "calc.py").write_text("def value():\n    return 1\n")
-    (tmp_path / "test_calc.py").write_text("from calc import value\n\ndef test_value():\n    assert value() == 2\n")
+    (tmp_path / "test_calc.py").write_text(
+        "from calc import value\n\ndef test_value():\n    assert value() == 2\n"
+    )
     git(tmp_path, "add", ".")
     git(tmp_path, "commit", "-qm", "base")
     return git(tmp_path, "rev-parse", "HEAD").stdout.strip()
@@ -103,7 +119,9 @@ def repair_task(tmp_path, base_sha, command=None, **kwargs):
         repo_path=tmp_path,
         base_sha=base_sha,
         goal="Fix value.",
-        verification=VerificationProfile(id="pytest", command=command or f"{sys.executable} -m pytest -q"),
+        verification=VerificationProfile(
+            id="pytest", command=command or f"{sys.executable} -m pytest -q"
+        ),
         explicit_finish=True,
         **kwargs,
     )
@@ -111,9 +129,22 @@ def repair_task(tmp_path, base_sha, command=None, **kwargs):
 
 def test_failed_candidate_is_saved_as_failed_validation(tmp_path):
     base_sha = make_repo(tmp_path)
-    edit = json.dumps({"cmd": "python -c \"from pathlib import Path; Path('calc.py').write_text('def value():\\n    return 3\\n')\""})
-    llm = ScriptedLLM([response(tool_call("edit", "bash", edit)), response(tool_call("end", "finish", '{"summary":"attempted"}'))])
-    result = RepairRunner(repair_task(tmp_path, base_sha), tmp_path.parent / "failed-artifacts", lambda root, workdir: LocalRunner(root / workdir)).run(llm)
+    edit = json.dumps(
+        {
+            "cmd": "python -c \"from pathlib import Path; Path('calc.py').write_text('def value():\\n    return 3\\n')\""
+        }
+    )
+    llm = ScriptedLLM(
+        [
+            response(tool_call("edit", "bash", edit)),
+            response(tool_call("end", "finish", '{"summary":"attempted"}')),
+        ]
+    )
+    result = RepairRunner(
+        repair_task(tmp_path, base_sha),
+        tmp_path.parent / "failed-artifacts",
+        lambda root, workdir: LocalRunner(root / workdir),
+    ).run(llm)
     assert result.execution_status == "completed"
     assert result.validation_status == "failed"
     assert result.validation is not None and result.validation.exit_code == 1
@@ -126,7 +157,11 @@ def test_empty_patch_is_inconclusive_and_original_dirty_state_survives(tmp_path)
     (tmp_path / "local.txt").write_text("keep this staged file")
     (tmp_path / "scratch.txt").write_text("untracked")
     llm = ScriptedLLM([response(tool_call("end", "finish", '{"summary":"No change"}'))])
-    result = RepairRunner(repair_task(tmp_path, base_sha), tmp_path.parent / "empty-artifacts", lambda root, workdir: LocalRunner(root / workdir)).run(llm)
+    result = RepairRunner(
+        repair_task(tmp_path, base_sha),
+        tmp_path.parent / "empty-artifacts",
+        lambda root, workdir: LocalRunner(root / workdir),
+    ).run(llm)
     assert result.validation_status == "inconclusive"
     assert result.validation is not None and result.validation.error == "empty patch"
     status = git(tmp_path, "status", "--porcelain").stdout
@@ -136,8 +171,17 @@ def test_empty_patch_is_inconclusive_and_original_dirty_state_survives(tmp_path)
 
 def test_protected_path_is_rejected_before_verification(tmp_path):
     base_sha = make_repo(tmp_path)
-    edit = json.dumps({"cmd": "python -c \"from pathlib import Path; Path('test_calc.py').write_text('def test_value():\\n    assert True\\n')\""})
-    llm = ScriptedLLM([response(tool_call("edit", "bash", edit)), response(tool_call("end", "finish", '{"summary":"changed test"}'))])
+    edit = json.dumps(
+        {
+            "cmd": "python -c \"from pathlib import Path; Path('test_calc.py').write_text('def test_value():\\n    assert True\\n')\""
+        }
+    )
+    llm = ScriptedLLM(
+        [
+            response(tool_call("edit", "bash", edit)),
+            response(tool_call("end", "finish", '{"summary":"changed test"}')),
+        ]
+    )
     result = RepairRunner(
         repair_task(tmp_path, base_sha, protected_paths=("test_*.py",)),
         tmp_path.parent / "protected-artifacts",
@@ -154,11 +198,17 @@ def test_repair_task_can_target_a_subdirectory_of_the_git_root(tmp_path):
     target = tmp_path / "examples" / "toy_repo"
     target.mkdir(parents=True)
     (target / "calc.py").write_text("def value():\n    return 1\n")
-    (target / "test_calc.py").write_text("from calc import value\n\ndef test_value():\n    assert value() == 2\n")
+    (target / "test_calc.py").write_text(
+        "from calc import value\n\ndef test_value():\n    assert value() == 2\n"
+    )
     git(tmp_path, "add", ".")
     git(tmp_path, "commit", "-qm", "base")
     base_sha = git(tmp_path, "rev-parse", "HEAD").stdout.strip()
-    edit = json.dumps({"cmd": "python -c \"from pathlib import Path; Path('calc.py').write_text('def value():\\n    return 2\\n')\""})
+    edit = json.dumps(
+        {
+            "cmd": "python -c \"from pathlib import Path; Path('calc.py').write_text('def value():\\n    return 2\\n')\""
+        }
+    )
     task = RepairTask(
         task_id="nested-repo",
         repo_path=tmp_path,
@@ -168,7 +218,12 @@ def test_repair_task_can_target_a_subdirectory_of_the_git_root(tmp_path):
         verification=VerificationProfile(id="pytest", command=f"{sys.executable} -m pytest -q"),
         explicit_finish=True,
     )
-    llm = ScriptedLLM([response(tool_call("edit", "bash", edit)), response(tool_call("end", "finish", '{"summary":"fixed"}'))])
+    llm = ScriptedLLM(
+        [
+            response(tool_call("edit", "bash", edit)),
+            response(tool_call("end", "finish", '{"summary":"fixed"}')),
+        ]
+    )
     result = RepairRunner(
         task,
         tmp_path.parent / "nested-artifacts",
@@ -184,7 +239,9 @@ def test_execution_error_keeps_partial_patch_usage_and_terminal_artifacts(tmp_pa
     # The first reply edits a file; the next model request raises StopIteration.
     llm = ScriptedLLM([response(tool_call("edit", "bash", '{"cmd":"echo changed >> calc.py"}'))])
     root = tmp_path / "artifacts"
-    result = RepairRunner(repair_task(tmp_path, base), root, lambda p, w: LocalRunner(p / w)).run(llm)
+    result = RepairRunner(repair_task(tmp_path, base), root, lambda p, w: LocalRunner(p / w)).run(
+        llm
+    )
     assert result.execution_status == "error"
     assert "+changed" in result.patch
     assert result.prompt_tokens == 10 and result.completion_tokens == 5
@@ -196,7 +253,10 @@ def test_execution_error_keeps_partial_patch_usage_and_terminal_artifacts(tmp_pa
     assert summary["patch"] == result.patch
     events = [json.loads(line) for line in (root / "events.jsonl").read_text().splitlines()]
     assert events[-1]["type"] == "run_finished"
-    trace = [json.loads(line) for line in next((root / "trajectory").glob("*.jsonl")).read_text().splitlines()]
+    trace = [
+        json.loads(line)
+        for line in next((root / "trajectory").glob("*.jsonl")).read_text().splitlines()
+    ]
     assert trace[-1]["type"] == "result" and trace[-1]["stop_reason"] == "error"
 
 
@@ -206,7 +266,9 @@ def test_repair_refuses_to_overwrite_existing_artifacts(tmp_path):
     root.mkdir()
     (root / "patch.diff").write_text("previous attempt")
     with pytest.raises(ValueError, match="new.*artifacts"):
-        RepairRunner(repair_task(tmp_path, base), root, lambda p, w: LocalRunner(p / w)).run(ScriptedLLM([]))
+        RepairRunner(repair_task(tmp_path, base), root, lambda p, w: LocalRunner(p / w)).run(
+            ScriptedLLM([])
+        )
     assert (root / "patch.diff").read_text() == "previous attempt"
 
 
@@ -218,7 +280,9 @@ def test_unreproduced_baseline_does_not_hide_candidate_result(tmp_path, baseline
     (tmp_path / "fixed").write_text("yes")
     patch = LocalRunner(tmp_path).diff()
     command = f"if test -f fixed; then exit 0; else exit {baseline_exit}; fi"
-    result = verify_patch(repair_task(tmp_path, base, command), patch, lambda p, w: LocalRunner(p / w))
+    result = verify_patch(
+        repair_task(tmp_path, base, command), patch, lambda p, w: LocalRunner(p / w)
+    )
     saved = result.to_dict()
     assert saved["status"] == "inconclusive"
     assert saved["baseline"]["status"] == ("passed" if baseline_exit == 0 else "inconclusive")
@@ -235,7 +299,9 @@ def test_verification_uses_real_exit_code_not_text_markers(tmp_path):
     (tmp_path / "fixed").write_text("yes")
     patch = LocalRunner(tmp_path).diff()
     command = "if test -f fixed; then printf '\\n[exit code 127]'; else exit 1; fi"
-    result = verify_patch(repair_task(tmp_path, base, command), patch, lambda p, w: LocalRunner(p / w))
+    result = verify_patch(
+        repair_task(tmp_path, base, command), patch, lambda p, w: LocalRunner(p / w)
+    )
     assert result.status == "passed"
     assert result.exit_code == 0
 

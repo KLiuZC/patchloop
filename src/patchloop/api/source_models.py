@@ -34,7 +34,11 @@ class IssueReference:
 
 
 def parse_issue_url(value: str) -> IssueReference:
-    if not isinstance(value, str) or len(value) > 4096 or any(ord(char) < 32 or ord(char) == 127 for char in value):
+    if (
+        not isinstance(value, str)
+        or len(value) > 4096
+        or any(ord(char) < 32 or ord(char) == 127 for char in value)
+    ):
         raise ValueError("use an HTTPS GitHub Issue URL without control characters")
     parts = urlsplit(value.strip())
     if parts.scheme.lower() != "https" or parts.netloc.lower() != "github.com":

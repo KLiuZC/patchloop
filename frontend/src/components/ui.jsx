@@ -1,13 +1,42 @@
 import { useState } from 'react'
-import { AlertCircle, Check, CheckCircle2, Circle, Clock3, Copy, LoaderCircle, Minus, TriangleAlert, XCircle } from 'lucide-react'
+import {
+  AlertCircle,
+  Check,
+  CheckCircle2,
+  Circle,
+  Clock3,
+  Copy,
+  LoaderCircle,
+  Minus,
+  TriangleAlert,
+  XCircle,
+} from 'lucide-react'
 import { executionStates, validationStates } from '../lib/task'
 
-const icons = { queued: Clock3, running: LoaderCircle, completed: Check, interrupted: TriangleAlert, error: XCircle, not_run: Minus, passed: CheckCircle2, failed: XCircle, inconclusive: AlertCircle }
+const icons = {
+  queued: Clock3,
+  running: LoaderCircle,
+  completed: Check,
+  interrupted: TriangleAlert,
+  error: XCircle,
+  not_run: Minus,
+  passed: CheckCircle2,
+  failed: XCircle,
+  inconclusive: AlertCircle,
+}
 
 export function StatusBadge({ value, validation = false }) {
-  const info = (validation ? validationStates : executionStates)[value] || { label: value || '未知', tone: 'neutral' }
+  const info = (validation ? validationStates : executionStates)[value] || {
+    label: value || '未知',
+    tone: 'neutral',
+  }
   const Icon = icons[value] || Circle
-  return <span className={`badge badge-${info.tone}`}><Icon size={13} className={value === 'running' ? 'spin' : ''} aria-hidden="true" />{info.label}</span>
+  return (
+    <span className={`badge badge-${info.tone}`}>
+      <Icon size={13} className={value === 'running' ? 'spin' : ''} aria-hidden="true" />
+      {info.label}
+    </span>
+  )
 }
 
 export function ReviewBadge({ value }) {
@@ -19,15 +48,29 @@ export function ReviewBadge({ value }) {
   }[value]
   if (!info) return <span className="badge badge-neutral">暂无法读取</span>
   const Icon = info.icon
-  return <span className={`badge badge-${info.tone}`}><Icon size={13} aria-hidden="true" />{info.label}</span>
+  return (
+    <span className={`badge badge-${info.tone}`}>
+      <Icon size={13} aria-hidden="true" />
+      {info.label}
+    </span>
+  )
 }
 
 export function ErrorNotice({ error, onRetry, children }) {
-  return <div className="notice notice-error" role="alert">
-    <AlertCircle size={18} aria-hidden="true" />
-    <div><strong>{error?.message || '暂时无法读取数据'}</strong>{children && <p>{children}</p>}</div>
-    {onRetry && <button type="button" className="button button-small button-quiet" onClick={onRetry}>重试</button>}
-  </div>
+  return (
+    <div className="notice notice-error" role="alert">
+      <AlertCircle size={18} aria-hidden="true" />
+      <div>
+        <strong>{error?.message || '暂时无法读取数据'}</strong>
+        {children && <p>{children}</p>}
+      </div>
+      {onRetry && (
+        <button type="button" className="button button-small button-quiet" onClick={onRetry}>
+          重试
+        </button>
+      )}
+    </div>
+  )
 }
 
 export function CopyButton({ value, label = '复制编号' }) {
@@ -41,18 +84,36 @@ export function CopyButton({ value, label = '复制编号' }) {
       setCopied({ value, message: '复制失败，请手动选择文本' })
     }
   }
-  return <span className="copy-control">
-    <button className="icon-button" type="button" title={label} aria-label={label} onClick={copy}>
-      {feedback === '已复制' ? <Check size={15} /> : <Copy size={15} />}
-    </button>
-    <span className="sr-only" role="status">{feedback}</span>
-  </span>
+  return (
+    <span className="copy-control">
+      <button className="icon-button" type="button" title={label} aria-label={label} onClick={copy}>
+        {feedback === '已复制' ? <Check size={15} /> : <Copy size={15} />}
+      </button>
+      <span className="sr-only" role="status">
+        {feedback}
+      </span>
+    </span>
+  )
 }
 
 export function LoadingState({ label = '正在读取任务…' }) {
-  return <div className="loading-state" role="status"><LoaderCircle size={20} className="spin" aria-hidden="true" /><span>{label}</span></div>
+  return (
+    <div className="loading-state" role="status">
+      <LoaderCircle size={20} className="spin" aria-hidden="true" />
+      <span>{label}</span>
+    </div>
+  )
 }
 
 export function EmptyState({ icon: Icon = Circle, title, children, action }) {
-  return <div className="empty-state"><div className="empty-icon"><Icon size={28} strokeWidth={1.5} /></div><h2>{title}</h2><p>{children}</p>{action}</div>
+  return (
+    <div className="empty-state">
+      <div className="empty-icon">
+        <Icon size={28} strokeWidth={1.5} />
+      </div>
+      <h2>{title}</h2>
+      <p>{children}</p>
+      {action}
+    </div>
+  )
 }

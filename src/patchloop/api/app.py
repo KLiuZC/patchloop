@@ -12,15 +12,31 @@ from fastapi.exception_handlers import request_validation_exception_handler
 from fastapi.exceptions import RequestValidationError
 from fastapi.responses import FileResponse, JSONResponse
 
-from .models import (ReviewHistory, ReviewResponse, ReviewState, ReviewSubmission,
-                     DeliveryResponse, DeliveryState, DeliverySubmission,
-                     TaskPage, TaskRecord, TaskStatus, TaskSubmission, IssueTaskSubmission, IssueTaskResult)
+from .models import (
+    ReviewHistory,
+    ReviewResponse,
+    ReviewState,
+    ReviewSubmission,
+    DeliveryResponse,
+    DeliveryState,
+    DeliverySubmission,
+    TaskPage,
+    TaskRecord,
+    TaskStatus,
+    TaskSubmission,
+    IssueTaskSubmission,
+    IssueTaskResult,
+)
 from .issue_tasks import IssueTaskConflict, IssueTaskService
 from .delivery import DeliveryService
 from .github_delivery import GitHubDeliveryService
 from .github_delivery_models import GitHubDeliveryPreview, GitHubDeliveryPreviewRequest
-from .github_delivery_models import (GitHubPublicationCheck, GitHubPublicationState,
-                                     GitHubPublicationSubmission, GitHubPublicationResponse)
+from .github_delivery_models import (
+    GitHubPublicationCheck,
+    GitHubPublicationState,
+    GitHubPublicationSubmission,
+    GitHubPublicationResponse,
+)
 from .github_publication import GitHubPublicationService
 from .github_publication_remote import GitHubPublicationError
 from .review import ReviewConflict, ReviewNotFound
@@ -29,8 +45,11 @@ from .github import GitHubIssueClient, GitHubReadError
 from .source_models import GitHubIssueSnapshot, IssueImport, IssueImportResult, IssueSource
 from .source_store import IssueSourceStore, SourceConflict, SourceCorrupt
 from .repositories import PreparationNotFound, RepositoryPreparationService
-from .repository_models import (RepositoryPreparationResult, RepositoryPreparationState,
-                                RepositoryPreparationSubmission)
+from .repository_models import (
+    RepositoryPreparationResult,
+    RepositoryPreparationState,
+    RepositoryPreparationSubmission,
+)
 from .repository_store import PreparationConflict, PreparationCorrupt
 
 
@@ -51,12 +70,17 @@ def _repository_base(submission: TaskSubmission, server_directory: Path) -> tupl
     def git(*args: str) -> str:
         try:
             result = subprocess.run(
-                ["git", "-C", str(target), *args], capture_output=True, text=True, timeout=10,
+                ["git", "-C", str(target), *args],
+                capture_output=True,
+                text=True,
+                timeout=10,
             )
         except (OSError, subprocess.TimeoutExpired) as exc:
             raise ValueError("could not inspect repository with git") from exc
         if result.returncode != 0:
-            raise ValueError("repo_path must be in a Git working tree and base_sha must resolve to a commit")
+            raise ValueError(
+                "repo_path must be in a Git working tree and base_sha must resolve to a commit"
+            )
         return result.stdout.strip()
 
     root = Path(git("rev-parse", "--show-toplevel")).resolve()
@@ -67,16 +91,27 @@ def _repository_base(submission: TaskSubmission, server_directory: Path) -> tupl
     return root, workdir, base
 
 
-def create_app(db_path: Path = Path("data/tasks.sqlite3"), *, deliveries_root: Path | None = None,
-               github_transport: httpx.BaseTransport | None = None,
-               repositories_root: Path | None = None, github_publish_transport=None,
-               github_token_provider=None, github_pusher=None) -> FastAPI:
+def create_app(
+    db_path: Path = Path("data/tasks.sqlite3"),
+    *,
+    deliveries_root: Path | None = None,
+    github_transport: httpx.BaseTransport | None = None,
+    repositories_root: Path | None = None,
+    github_publish_transport=None,
+    github_token_provider=None,
+    github_pusher=None,
+) -> FastAPI:
     """Create the task API. No worker, model client or Docker container is started."""
     store = TaskStore(Path(db_path))
     delivery_service = DeliveryService(store, deliveries_root)
     github_delivery = GitHubDeliveryService(store, delivery_service)
-    publications = GitHubPublicationService(store, github_delivery, token_provider=github_token_provider,
-                                            transport=github_publish_transport, pusher=github_pusher)
+    publications = GitHubPublicationService(
+        store,
+        github_delivery,
+        token_provider=github_token_provider,
+        transport=github_publish_transport,
+        pusher=github_pusher,
+    )
     source_store = IssueSourceStore(store)
     github = GitHubIssueClient(transport=github_transport)
     repositories = RepositoryPreparationService(store, github, root=repositories_root)
@@ -111,7 +146,9 @@ def create_app(db_path: Path = Path("data/tasks.sqlite3"), *, deliveries_root: P
         except UnicodeEncodeError:
             # Invalid Unicode must remain a client error even when echoing the
             # rejected input would break the framework's JSON error response.
-            return JSONResponse(status_code=422, content={"detail": "Request text must be valid Unicode"})
+            return JSONResponse(
+                status_code=422, content={"detail": "Request text must be valid Unicode"}
+            )
 
     @app.exception_handler(IssueTaskConflict)
     async def issue_task_conflict(request: Request, exc: IssueTaskConflict):
@@ -120,12 +157,16 @@ def create_app(db_path: Path = Path("data/tasks.sqlite3"), *, deliveries_root: P
     @app.exception_handler(sqlite3.Error)
     async def storage_error(request: Request, exc: sqlite3.Error):
         logger.error("Task storage operation failed: %s", type(exc).__name__)
-        return JSONResponse(status_code=503, content={"detail": "Task storage is unavailable; try again later"})
+        return JSONResponse(
+            status_code=503, content={"detail": "Task storage is unavailable; try again later"}
+        )
 
     @app.exception_handler(GitHubReadError)
     async def github_error(request: Request, exc: GitHubReadError):
         headers = {"Retry-After": str(exc.retry_after)} if exc.retry_after is not None else {}
-        return JSONResponse(status_code=exc.status_code, content={"detail": str(exc)}, headers=headers)
+        return JSONResponse(
+            status_code=exc.status_code, content={"detail": str(exc)}, headers=headers
+        )
 
     @app.exception_handler(GitHubPublicationError)
     async def publication_error(request: Request, exc: GitHubPublicationError):
@@ -137,7 +178,12 @@ def create_app(db_path: Path = Path("data/tasks.sqlite3"), *, deliveries_root: P
 
     @app.exception_handler(SourceCorrupt)
     async def source_corrupt(request: Request, exc: SourceCorrupt):
-        return JSONResponse(status_code=500, content={"detail": "Saved Issue source is inconsistent; existing snapshots were not changed"})
+        return JSONResponse(
+            status_code=500,
+            content={
+                "detail": "Saved Issue source is inconsistent; existing snapshots were not changed"
+            },
+        )
 
     @app.exception_handler(PreparationConflict)
     async def preparation_conflict(request: Request, exc: PreparationConflict):
@@ -145,19 +191,25 @@ def create_app(db_path: Path = Path("data/tasks.sqlite3"), *, deliveries_root: P
 
     @app.exception_handler(PreparationCorrupt)
     async def preparation_corrupt(request: Request, exc: PreparationCorrupt):
-        return JSONResponse(status_code=500, content={"detail": "Saved repository preparation is inconsistent"})
+        return JSONResponse(
+            status_code=500, content={"detail": "Saved repository preparation is inconsistent"}
+        )
 
     @app.exception_handler(PreparationNotFound)
     async def preparation_missing(request: Request, exc: PreparationNotFound):
         return JSONResponse(status_code=404, content={"detail": str(exc)})
 
     @app.post("/repositories/prepare", response_model=RepositoryPreparationResult, status_code=201)
-    def prepare_repository(submission: RepositoryPreparationSubmission, response: Response) -> RepositoryPreparationResult:
+    def prepare_repository(
+        submission: RepositoryPreparationSubmission, response: Response
+    ) -> RepositoryPreparationResult:
         """Pin and download a source's public repository. Does not create a repair task."""
         try:
             result = repositories.prepare(submission)
         except OSError as exc:
-            raise HTTPException(status_code=503, detail="Repository storage is unavailable") from exc
+            raise HTTPException(
+                status_code=503, detail="Repository storage is unavailable"
+            ) from exc
         if result.replayed:
             response.status_code = 200
         response.headers["Location"] = f"/repositories/{result.preparation.preparation_id}"
@@ -214,9 +266,15 @@ def create_app(db_path: Path = Path("data/tasks.sqlite3"), *, deliveries_root: P
             raise HTTPException(status_code=422, detail=str(exc)) from exc
         now = datetime.now(timezone.utc)
         task = TaskRecord(
-            task_id=uuid4(), repo_path=str(root), workdir=workdir, base_sha=base,
-            goal=submission.goal, verification_command=submission.verification_command,
-            status="queued", created_at=now, updated_at=now,
+            task_id=uuid4(),
+            repo_path=str(root),
+            workdir=workdir,
+            base_sha=base,
+            goal=submission.goal,
+            verification_command=submission.verification_command,
+            status="queued",
+            created_at=now,
+            updated_at=now,
             execution=submission.execution,
             path_policy=submission.path_policy,
         )
@@ -262,7 +320,9 @@ def create_app(db_path: Path = Path("data/tasks.sqlite3"), *, deliveries_root: P
         return store.list_reviews(task_id)
 
     @app.post("/tasks/{task_id}/reviews", response_model=ReviewResponse, status_code=201)
-    def submit_review(task_id: UUID, submission: ReviewSubmission, response: Response) -> ReviewResponse:
+    def submit_review(
+        task_id: UUID, submission: ReviewSubmission, response: Response
+    ) -> ReviewResponse:
         result = store.submit_review(task_id, submission)
         if result.replayed:
             response.status_code = 200
@@ -273,19 +333,25 @@ def create_app(db_path: Path = Path("data/tasks.sqlite3"), *, deliveries_root: P
         return delivery_service.inspect(task_id)
 
     @app.post("/tasks/{task_id}/delivery", response_model=DeliveryResponse, status_code=201)
-    def deliver_patch(task_id: UUID, submission: DeliverySubmission, response: Response) -> DeliveryResponse:
+    def deliver_patch(
+        task_id: UUID, submission: DeliverySubmission, response: Response
+    ) -> DeliveryResponse:
         result = delivery_service.deliver(task_id, submission)
         if result.replayed:
             response.status_code = 200
         return result
 
     @app.post("/tasks/{task_id}/github-delivery/preview", response_model=GitHubDeliveryPreview)
-    def preview_github_delivery(task_id: UUID, submission: GitHubDeliveryPreviewRequest) -> GitHubDeliveryPreview:
+    def preview_github_delivery(
+        task_id: UUID, submission: GitHubDeliveryPreviewRequest
+    ) -> GitHubDeliveryPreview:
         """Preview a PR offline. Does not save a publication, push a branch or contact GitHub."""
         return github_delivery.preview(task_id, submission)
 
     @app.post("/tasks/{task_id}/github-delivery/check", response_model=GitHubPublicationCheck)
-    def check_github_delivery(task_id: UUID, submission: GitHubDeliveryPreviewRequest) -> GitHubPublicationCheck:
+    def check_github_delivery(
+        task_id: UUID, submission: GitHubDeliveryPreviewRequest
+    ) -> GitHubPublicationCheck:
         """Read remote identity, permission, branches and PRs without publishing."""
         return publications.check(task_id, submission)
 
@@ -294,9 +360,14 @@ def create_app(db_path: Path = Path("data/tasks.sqlite3"), *, deliveries_root: P
         """Read saved publication history without contacting GitHub or resuming writes."""
         return publications.get(task_id)
 
-    @app.post("/tasks/{task_id}/github-delivery", response_model=GitHubPublicationResponse, status_code=201)
-    def publish_github_delivery(task_id: UUID, submission: GitHubPublicationSubmission,
-                               response: Response) -> GitHubPublicationResponse:
+    @app.post(
+        "/tasks/{task_id}/github-delivery",
+        response_model=GitHubPublicationResponse,
+        status_code=201,
+    )
+    def publish_github_delivery(
+        task_id: UUID, submission: GitHubPublicationSubmission, response: Response
+    ) -> GitHubPublicationResponse:
         """Publish only the explicitly confirmed plan, or reconcile the same request."""
         result = publications.publish(task_id, submission)
         if result.replayed:
@@ -307,9 +378,14 @@ def create_app(db_path: Path = Path("data/tasks.sqlite3"), *, deliveries_root: P
     def get_artifact(task_id: UUID, name: str):
         task = get_task(task_id)
         allowed = {
-            "task.json": "task.json", "summary.json": "summary.json", "validation.json": "validation.json",
-            "patch.diff": "patch.diff", "events.jsonl": "events.jsonl", "worker-error.json": "worker-error.json",
-            "runtime.json": "runtime.json", "trajectory.jsonl": f"trajectory/{task_id}.jsonl",
+            "task.json": "task.json",
+            "summary.json": "summary.json",
+            "validation.json": "validation.json",
+            "patch.diff": "patch.diff",
+            "events.jsonl": "events.jsonl",
+            "worker-error.json": "worker-error.json",
+            "runtime.json": "runtime.json",
+            "trajectory.jsonl": f"trajectory/{task_id}.jsonl",
         }
         if name not in allowed or task.artifacts_dir is None:
             raise HTTPException(status_code=404, detail="Artifact not available")

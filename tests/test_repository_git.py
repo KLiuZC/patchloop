@@ -32,8 +32,19 @@ def checkout(source):
     class LocalCheckout(RepositoryCheckout):
         def _fetch(self, path, url, sha, deadline):
             # Exercise real Git, including shallow object transfer, without network.
-            self._run(path, "-c", "protocol.file.allow=always", "fetch", "--quiet", "--depth=1",
-                      "--no-tags", "--no-recurse-submodules", source[0].as_uri(), sha, deadline=deadline)
+            self._run(
+                path,
+                "-c",
+                "protocol.file.allow=always",
+                "fetch",
+                "--quiet",
+                "--depth=1",
+                "--no-tags",
+                "--no-recurse-submodules",
+                source[0].as_uri(),
+                sha,
+                deadline=deadline,
+            )
 
     return LocalCheckout()
 
@@ -47,12 +58,25 @@ def test_real_checkout_uses_exact_commit_even_after_branch_moves(tmp_path, sourc
     assert (target / "calc.py").read_text() == "value = 1\n"
     assert git(target, "rev-parse", "HEAD").decode().strip() == base
     assert git(target, "rev-parse", "--is-shallow-repository").strip() == b"true"
-    assert subprocess.run(["git", "-C", str(target), "symbolic-ref", "-q", "HEAD"], capture_output=True).returncode == 1
+    assert (
+        subprocess.run(
+            ["git", "-C", str(target), "symbolic-ref", "-q", "HEAD"], capture_output=True
+        ).returncode
+        == 1
+    )
     assert checkout.inspect(target, base) == (True, "")
     assert git(origin, "rev-parse", "HEAD").decode().strip() != base
 
 
-@pytest.mark.parametrize("url", ["file:///tmp/repo", "https://evil.test/repo.git", "https://github.com/a/../repo.git", "ext::command"])
+@pytest.mark.parametrize(
+    "url",
+    [
+        "file:///tmp/repo",
+        "https://evil.test/repo.git",
+        "https://github.com/a/../repo.git",
+        "ext::command",
+    ],
+)
 def test_checkout_rejects_non_public_urls_before_touching_disk(tmp_path, source, url):
     target = tmp_path / "checkout"
     with pytest.raises(CheckoutError):
@@ -70,8 +94,19 @@ def test_existing_directory_and_contents_are_never_overwritten(tmp_path, source,
     assert not (target / ".git").exists()
 
 
-@pytest.mark.parametrize("change", ["tracked", "untracked", "ignored", "head", "config", "git-symlink",
-                                    "assume-unchanged", "skip-worktree"])
+@pytest.mark.parametrize(
+    "change",
+    [
+        "tracked",
+        "untracked",
+        "ignored",
+        "head",
+        "config",
+        "git-symlink",
+        "assume-unchanged",
+        "skip-worktree",
+    ],
+)
 def test_later_changes_are_reported_without_resetting_them(tmp_path, source, checkout, change):
     target = tmp_path / "checkout"
     checkout.prepare(target, "https://github.com/example/repo.git", source[1])
@@ -108,8 +143,10 @@ def test_global_config_hooks_and_filters_do_not_run(tmp_path, source, checkout, 
     hook.write_text(f"#!/bin/sh\ntouch '{marker}'\n")
     hook.chmod(0o755)
     config = tmp_path / "gitconfig"
-    config.write_text(f'[init]\ntemplateDir = {templates.parent}\n[filter "custom"]\nsmudge = touch {marker}\n'
-                      f'[url "ext::touch {marker}"]\ninsteadOf = file://\n')
+    config.write_text(
+        f'[init]\ntemplateDir = {templates.parent}\n[filter "custom"]\nsmudge = touch {marker}\n'
+        f'[url "ext::touch {marker}"]\ninsteadOf = file://\n'
+    )
     monkeypatch.setenv("GIT_CONFIG_GLOBAL", str(config))
     monkeypatch.setenv("GIT_CONFIG_COUNT", "1")
     monkeypatch.setenv("GIT_CONFIG_KEY_0", "core.fsmonitor")
@@ -130,9 +167,12 @@ def test_submodule_repository_is_rejected_before_checkout(tmp_path, source, chec
     assert not (target / "module").exists()
 
 
-def test_fetch_failure_keeps_partial_directory_and_reports_reason(tmp_path, source, checkout, monkeypatch):
+def test_fetch_failure_keeps_partial_directory_and_reports_reason(
+    tmp_path, source, checkout, monkeypatch
+):
     def fail(*args):
         raise CheckoutError("download failed")
+
     monkeypatch.setattr(checkout, "_fetch", fail)
     target = tmp_path / "checkout"
     with pytest.raises(CheckoutError, match="download failed"):
@@ -143,17 +183,21 @@ def test_fetch_failure_keeps_partial_directory_and_reports_reason(tmp_path, sour
 
 def test_timeout_kills_git_process_group_and_waits_for_parent(tmp_path, monkeypatch):
     calls = []
+
     class Process:
         pid = 54321
+
         def wait(self, timeout=None):
             calls.append(("wait", timeout))
             if timeout is not None:
                 raise subprocess.TimeoutExpired("git", timeout)
             return -9
+
     def popen(command, **kwargs):
         assert kwargs["start_new_session"] is True
         assert "shell" not in kwargs
         return Process()
+
     monkeypatch.setattr(module.subprocess, "Popen", popen)
     monkeypatch.setattr(module.os, "killpg", lambda pid, sig: calls.append(("kill", pid, sig)))
     with pytest.raises(CheckoutError, match="timed out"):

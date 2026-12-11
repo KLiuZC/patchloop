@@ -22,8 +22,13 @@ HARNESS_ALIASES = {
 
 
 def _validate_instance_id(instance_id: str) -> None:
-    if not isinstance(instance_id, str) or len(instance_id) > 200 or not re.fullmatch(
-        r"[A-Za-z0-9][A-Za-z0-9_.-]*__[A-Za-z0-9_.-]+", instance_id,
+    if (
+        not isinstance(instance_id, str)
+        or len(instance_id) > 200
+        or not re.fullmatch(
+            r"[A-Za-z0-9][A-Za-z0-9_.-]*__[A-Za-z0-9_.-]+",
+            instance_id,
+        )
     ):
         raise ValueError(f"invalid SWE-bench instance_id: {instance_id!r}")
 
@@ -39,7 +44,12 @@ def _validate_arguments(instance_ids: list[str], run_id: str, dataset: str, work
         raise ValueError("run_id must be a safe path component of at most 100 characters")
     if not isinstance(workers, int) or isinstance(workers, bool) or workers < 1:
         raise ValueError("workers must be a positive integer")
-    if not isinstance(dataset, str) or not dataset.strip() or dataset.startswith("-") or "\x00" in dataset:
+    if (
+        not isinstance(dataset, str)
+        or not dataset.strip()
+        or dataset.startswith("-")
+        or "\x00" in dataset
+    ):
         raise ValueError("invalid dataset")
 
 
@@ -77,7 +87,9 @@ def _select_predictions(content: bytes, instance_ids: list[str]) -> dict[str, st
                 raise ValueError(f"model_patch must be a string: {instance_id}")
             selected[instance_id] = patch
     if set(selected) != set(instance_ids):
-        raise ValueError(f"missing requested predictions: {sorted(set(instance_ids) - set(selected))}")
+        raise ValueError(
+            f"missing requested predictions: {sorted(set(instance_ids) - set(selected))}"
+        )
     return selected
 
 
@@ -99,13 +111,25 @@ def _archive(root: Path, source: Path, destination: Path) -> None:
 
 
 def _error(exc: Exception) -> dict:
-    return {"status": "error", "resolved": None, "patch_applied": None, "reason": "grading_error",
-            "error": f"{type(exc).__name__}: {exc}", "tests": {}}
+    return {
+        "status": "error",
+        "resolved": None,
+        "patch_applied": None,
+        "reason": "grading_error",
+        "error": f"{type(exc).__name__}: {exc}",
+        "tests": {},
+    }
 
 
 def _fingerprint(metadata: os.stat_result) -> tuple:
-    return (metadata.st_dev, metadata.st_ino, metadata.st_size, metadata.st_mtime_ns,
-            metadata.st_ctime_ns, metadata.st_mode)
+    return (
+        metadata.st_dev,
+        metadata.st_ino,
+        metadata.st_size,
+        metadata.st_mtime_ns,
+        metadata.st_ctime_ns,
+        metadata.st_mode,
+    )
 
 
 def _read_bound(path: Path) -> tuple[bytes, tuple]:
@@ -115,7 +139,9 @@ def _read_bound(path: Path) -> tuple[bytes, tuple]:
     with path.open("rb") as stream:
         content = stream.read()
         after = os.fstat(stream.fileno())
-    if _fingerprint(before) != _fingerprint(after) or _fingerprint(after) != _fingerprint(path.lstat()):
+    if _fingerprint(before) != _fingerprint(after) or _fingerprint(after) != _fingerprint(
+        path.lstat()
+    ):
         raise ValueError(f"file changed while reading: {path}")
     return content, _fingerprint(after)
 
@@ -132,8 +158,17 @@ def _check_inputs(inputs: dict[Path, tuple[bytes, tuple]]) -> None:
 
 def _validate_summary(overall: dict, instance_ids: list[str]) -> None:
     requested = set(instance_ids)
-    for field in ("submitted_ids", "completed_ids", "resolved_ids", "unresolved_ids", "error_ids",
-                  "incomplete_ids", "infra_failure_ids", "empty_patch_ids", "ambiguous_failure_ids"):
+    for field in (
+        "submitted_ids",
+        "completed_ids",
+        "resolved_ids",
+        "unresolved_ids",
+        "error_ids",
+        "incomplete_ids",
+        "infra_failure_ids",
+        "empty_patch_ids",
+        "ambiguous_failure_ids",
+    ):
         values = overall.get(field, [])
         if isinstance(values, list) and all(isinstance(value, str) for value in values):
             if len(values) != len(set(values)) or not set(values) <= requested:
@@ -146,7 +181,10 @@ def _validate_summary(overall: dict, instance_ids: list[str]) -> None:
 def _has_execution_summary(output):
     for line in output.splitlines():
         text = line.strip().strip("=").strip()
-        summary = re.fullmatch(r"([0-9]+ (?:passed|failed|errors?|skipped|deselected|xfailed|xpassed|warnings?)(?:, [0-9]+ (?:passed|failed|errors?|skipped|deselected|xfailed|xpassed|warnings?))*)(?: in [0-9.]+(?:s| seconds?)(?: \([0-9:]+\))?)?", text)
+        summary = re.fullmatch(
+            r"([0-9]+ (?:passed|failed|errors?|skipped|deselected|xfailed|xpassed|warnings?)(?:, [0-9]+ (?:passed|failed|errors?|skipped|deselected|xfailed|xpassed|warnings?))*)(?: in [0-9.]+(?:s| seconds?)(?: \([0-9:]+\))?)?",
+            text,
+        )
         if summary and re.search(r"\b[1-9][0-9]* (?:passed|failed)\b", summary[1]):
             return True
         if re.fullmatch(r"Ran [1-9][0-9]* tests? in [0-9.]+s", text):
@@ -156,12 +194,15 @@ def _has_execution_summary(output):
     return False
 
 
-def _validate_evidence(overall: dict, report: dict | None, instance_id: str,
-                       patch: str, verdict: dict, archived: Path) -> None:
+def _validate_evidence(
+    overall: dict, report: dict | None, instance_id: str, patch: str, verdict: dict, archived: Path
+) -> None:
     empty = not patch.strip()
     if report is not None and set(report) != {instance_id}:
         raise ValueError("official per-instance report contains unexpected instance IDs")
-    if instance_id in overall.get("resolved_ids", []) and instance_id in overall.get("unresolved_ids", []):
+    if instance_id in overall.get("resolved_ids", []) and instance_id in overall.get(
+        "unresolved_ids", []
+    ):
         raise ValueError("official resolved_ids and unresolved_ids overlap")
     if not empty and instance_id in overall.get("empty_patch_ids", []):
         raise ValueError("official report marks a nonempty patch as empty")
@@ -206,9 +247,14 @@ def _validate_evidence(overall: dict, report: dict | None, instance_id: str,
     if not isinstance(local_reason, str):
         raise ValueError("official failure_reason must be a string")
     plain_output = re.sub(r"\x1b\[[0-?]*[ -/]*[@-~]", "", output)
-    zero_summary = re.search(r"(?im)^\s*(?:=+\s*)?(?:no tests (?:ran|collected)|collected\s+0\s+(?:items?|tests?)|ran\s+0\s+tests?)\b", plain_output)
+    zero_summary = re.search(
+        r"(?im)^\s*(?:=+\s*)?(?:no tests (?:ran|collected)|collected\s+0\s+(?:items?|tests?)|ran\s+0\s+tests?)\b",
+        plain_output,
+    )
     if zero_summary and not _has_execution_summary(plain_output):
-        raise ValueError("test log has only zero-collection evidence, inconsistent with reported tests")
+        raise ValueError(
+            "test log has only zero-collection evidence, inconsistent with reported tests"
+        )
 
 
 def grade_predictions(
@@ -252,14 +298,24 @@ def grade_predictions(
     snapshot = attempt / "predictions.jsonl"
     harness_log = attempt / "harness.log"
     harness_log.touch()
-    verdicts = {instance_id: _error(RuntimeError("grading did not complete")) for instance_id in instance_ids}
+    verdicts = {
+        instance_id: _error(RuntimeError("grading did not complete"))
+        for instance_id in instance_ids
+    }
     result = {
-        "schema_version": 1, "run_id": run_id, "harness_run_id": harness_run_id,
-        "dataset": dataset, "instance_ids": instance_ids, "predictions_path": str(source),
+        "schema_version": 1,
+        "run_id": run_id,
+        "harness_run_id": harness_run_id,
+        "dataset": dataset,
+        "instance_ids": instance_ids,
+        "predictions_path": str(source),
         "requested_predictions_path": str(candidate),
-        "snapshot_path": str(snapshot), "attempt_dir": str(attempt),
-        "harness_report_dir": str(report_root), "harness_log": str(harness_log),
-        "started_at": datetime.now(timezone.utc).isoformat(), "verdicts": verdicts,
+        "snapshot_path": str(snapshot),
+        "attempt_dir": str(attempt),
+        "harness_report_dir": str(report_root),
+        "harness_log": str(harness_log),
+        "started_at": datetime.now(timezone.utc).isoformat(),
+        "verdicts": verdicts,
     }
     started = time.monotonic()
     try:
@@ -267,10 +323,18 @@ def grade_predictions(
             raise source_error
         result["predictions_sha256"] = hashlib.sha256(original).hexdigest()
         selected = _select_predictions(original, instance_ids)
-        submitted = "".join(json.dumps({
-            "instance_id": instance_id, "model_name_or_path": harness_run_id,
-            "model_patch": selected[instance_id],
-        }, ensure_ascii=False) + "\n" for instance_id in instance_ids).encode("utf-8")
+        submitted = "".join(
+            json.dumps(
+                {
+                    "instance_id": instance_id,
+                    "model_name_or_path": harness_run_id,
+                    "model_patch": selected[instance_id],
+                },
+                ensure_ascii=False,
+            )
+            + "\n"
+            for instance_id in instance_ids
+        ).encode("utf-8")
         snapshot.write_bytes(submitted)
         snapshot.chmod(0o444)
         inputs = {candidate: (original, source_identity), snapshot: _read_bound(snapshot)}
@@ -283,8 +347,17 @@ def grade_predictions(
             raise RuntimeError("swebench CLI not found on PATH")
         workdir.mkdir(parents=True, exist_ok=True)
         _safe_path(workdir, report_root).mkdir(parents=True)
-        command = [executable, "eval", HARNESS_ALIASES.get(dataset, dataset), "-p", str(snapshot),
-                   "--run-id", harness_run_id, "-j", str(workers)]
+        command = [
+            executable,
+            "eval",
+            HARNESS_ALIASES.get(dataset, dataset),
+            "-p",
+            str(snapshot),
+            "--run-id",
+            harness_run_id,
+            "-j",
+            str(workers),
+        ]
         if task_repo:
             command += ["--task-repo", str(Path(task_repo).expanduser().resolve())]
         for instance_id in instance_ids:
@@ -293,7 +366,9 @@ def grade_predictions(
         log("judging with: " + " ".join(command))
         _check_inputs(inputs)
         with harness_log.open("w", encoding="utf-8") as output:
-            process = subprocess.run(command, cwd=workdir, stdout=output, stderr=subprocess.STDOUT, check=False)
+            process = subprocess.run(
+                command, cwd=workdir, stdout=output, stderr=subprocess.STDOUT, check=False
+            )
         result["harness_exit_code"] = process.returncode
         _archive(workdir, report_root / "results.json", attempt / "results.json")
         archive_errors = {}
@@ -303,7 +378,11 @@ def grade_predictions(
                 archived.mkdir(parents=True)
                 for name in ("report.json", "test_output.txt", "run_instance.log", "patch.diff"):
                     evidence = report_root / harness_run_id / instance_id / name
-                    _archive(workdir, evidence, archived / ("harness.patch.diff" if name == "patch.diff" else name))
+                    _archive(
+                        workdir,
+                        evidence,
+                        archived / ("harness.patch.diff" if name == "patch.diff" else name),
+                    )
             except Exception as exc:
                 archive_errors[instance_id] = exc
         _check_inputs(inputs)
@@ -317,10 +396,18 @@ def grade_predictions(
                     raise archive_errors[instance_id]
                 report_path = attempt / "reports" / instance_id / "report.json"
                 report = _json_object(report_path.read_bytes()) if report_path.exists() else None
-                verdict = {**_parse_verdict(
-                    overall, report, instance_id, empty_patch=not selected[instance_id].strip(),
-                ), "error": ""}
-                _validate_evidence(overall, report, instance_id, selected[instance_id], verdict, report_path.parent)
+                verdict = {
+                    **_parse_verdict(
+                        overall,
+                        report,
+                        instance_id,
+                        empty_patch=not selected[instance_id].strip(),
+                    ),
+                    "error": "",
+                }
+                _validate_evidence(
+                    overall, report, instance_id, selected[instance_id], verdict, report_path.parent
+                )
                 verdicts[instance_id] = verdict
             except Exception as exc:
                 verdicts[instance_id] = _error(exc)
@@ -328,13 +415,23 @@ def grade_predictions(
     except Exception as exc:
         verdicts.update({instance_id: _error(exc) for instance_id in instance_ids})
     except KeyboardInterrupt:
-        verdicts.update({instance_id: {
-            **_error(RuntimeError("Official grading interrupted")), "reason": "interrupted",
-        } for instance_id in instance_ids})
+        verdicts.update(
+            {
+                instance_id: {
+                    **_error(RuntimeError("Official grading interrupted")),
+                    "reason": "interrupted",
+                }
+                for instance_id in instance_ids
+            }
+        )
         raise
     finally:
-        result.update(finished_at=datetime.now(timezone.utc).isoformat(),
-                      wall_seconds=round(time.monotonic() - started, 3))
+        result.update(
+            finished_at=datetime.now(timezone.utc).isoformat(),
+            wall_seconds=round(time.monotonic() - started, 3),
+        )
         _write_json(attempt / "grade.json", result)
-    log(f"official grade: {attempt / 'grade.json'}; harness log: {harness_log}; reports: {report_root}")
+    log(
+        f"official grade: {attempt / 'grade.json'}; harness log: {harness_log}; reports: {report_root}"
+    )
     return verdicts, harness_run_id

@@ -1,4 +1,5 @@
 """Standard-library environment checks, executed inside the disposable container."""
+
 from __future__ import annotations
 
 import importlib
@@ -13,14 +14,18 @@ import tempfile
 
 
 def git(root, *args):
-    result = subprocess.run(["git", "-C", str(root), *args], capture_output=True, text=True, timeout=60)
+    result = subprocess.run(
+        ["git", "-C", str(root), *args], capture_output=True, text=True, timeout=60
+    )
     if result.returncode:
         raise RuntimeError(result.stderr.strip() or "git command failed")
     return result.stdout.strip()
 
 
 def inside(path, root):
-    return os.path.commonpath([os.path.realpath(path), os.path.realpath(root)]) == os.path.realpath(root)
+    return os.path.commonpath([os.path.realpath(path), os.path.realpath(root)]) == os.path.realpath(
+        root
+    )
 
 
 def restrict_history(root, base_commit):
@@ -38,8 +43,17 @@ def restrict_history(root, base_commit):
     # or alternates back to the image's original object database.
     with tempfile.TemporaryDirectory(prefix="patchloop-base-") as directory:
         clone = Path(directory) / "repo"
-        git(root, "clone", "--no-local", "--depth", "1", "--no-tags", "--single-branch",
-            root.as_uri(), str(clone))
+        git(
+            root,
+            "clone",
+            "--no-local",
+            "--depth",
+            "1",
+            "--no-tags",
+            "--single-branch",
+            root.as_uri(),
+            str(clone),
+        )
         git(clone, "remote", "remove", "origin")
         git(clone, "reflog", "expire", "--expire=now", "--all")
         if git(clone, "rev-parse", "HEAD") != base_commit:
@@ -73,8 +87,13 @@ def scan_files(roots, repository, modules):
             for name in list(dirs):
                 path = Path(directory) / name
                 if name in names and not inside(path, repository):
-                    findings.append({"kind": "external_project_directory", "path": str(path),
-                                     "resolved_path": str(path.resolve())})
+                    findings.append(
+                        {
+                            "kind": "external_project_directory",
+                            "path": str(path),
+                            "resolved_path": str(path.resolve()),
+                        }
+                    )
                     dirs.remove(name)
             for name in files:
                 path = Path(directory) / name
@@ -95,10 +114,14 @@ def inspect_environment(config):
     report = scan_files(config["scan_roots"], root, config["modules"])
     findings = report["findings"]
     commit = git(root, "rev-parse", "HEAD")
-    objects = git(root, "cat-file", "--batch-all-objects", "--batch-check=%(objecttype)").splitlines()
+    objects = git(
+        root, "cat-file", "--batch-all-objects", "--batch-check=%(objecttype)"
+    ).splitlines()
     report["git"] = {
-        "head": commit, "tree": git(root, "rev-parse", "HEAD^{tree}"),
-        "commit_objects": objects.count("commit"), "remotes": git(root, "remote"),
+        "head": commit,
+        "tree": git(root, "rev-parse", "HEAD^{tree}"),
+        "commit_objects": objects.count("commit"),
+        "remotes": git(root, "remote"),
         "reflog": git(root, "reflog", "--all", "--format=%H").splitlines(),
         "alternates_present": (root / ".git/objects/info/alternates").exists(),
         "tracked_changes": git(root, "status", "--porcelain", "--untracked-files=no"),
@@ -106,8 +129,12 @@ def inspect_environment(config):
     if config.get("prepared"):
         if commit != config["base_commit"] or report["git"]["tracked_changes"]:
             findings.append({"kind": "base_mismatch", "path": str(root)})
-        if (objects.count("commit") != 1 or report["git"]["remotes"] or
-                report["git"]["reflog"] or report["git"]["alternates_present"]):
+        if (
+            objects.count("commit") != 1
+            or report["git"]["remotes"]
+            or report["git"]["reflog"]
+            or report["git"]["alternates_present"]
+        ):
             findings.append({"kind": "extra_git_history", "path": str(root / ".git")})
         for path in config["hidden_paths"]:
             if not Path(path).is_dir() or list(Path(path).iterdir()):
@@ -120,7 +147,9 @@ def inspect_environment(config):
     for name in [*config["modules"], "pytest"]:
         try:
             module = importlib.import_module(name)
-            origin = str(Path(module.__file__).resolve()) if getattr(module, "__file__", None) else None
+            origin = (
+                str(Path(module.__file__).resolve()) if getattr(module, "__file__", None) else None
+            )
             imports[name] = {"origin": origin, "version": str(getattr(module, "__version__", ""))}
             if name in config["modules"] and (not origin or not inside(origin, root)):
                 findings.append({"kind": "wrong_import_origin", "module": name, "path": origin})

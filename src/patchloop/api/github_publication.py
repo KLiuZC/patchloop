@@ -8,8 +8,13 @@ from pathlib import Path
 from uuid import uuid4
 
 from .github_delivery import GitHubDeliveryConflict
-from .github_delivery_models import (GitHubDeliveryPreviewRequest, GitHubPublicationCheck,
-    GitHubPublicationRecord, GitHubPublicationResponse, GitHubPublicationState)
+from .github_delivery_models import (
+    GitHubDeliveryPreviewRequest,
+    GitHubPublicationCheck,
+    GitHubPublicationRecord,
+    GitHubPublicationResponse,
+    GitHubPublicationState,
+)
 from .github_publication_remote import GitHubPublicationError, GitHubPublicationRemote
 from .github_publication_store import GitHubPublicationStore
 from .github_push import GitHubPusher
@@ -20,7 +25,9 @@ class GitHubPublicationService:
         self.tasks = tasks
         self.previews = previews
         self.store = GitHubPublicationStore(tasks)
-        self.token_provider = token_provider or (lambda: os.environ.get("PATCHLOOP_GITHUB_TOKEN", ""))
+        self.token_provider = token_provider or (
+            lambda: os.environ.get("PATCHLOOP_GITHUB_TOKEN", "")
+        )
         self.transport = transport
         self.pusher = pusher or GitHubPusher()
 
@@ -32,13 +39,17 @@ class GitHubPublicationService:
             try:
                 fcntl.flock(descriptor, fcntl.LOCK_EX | fcntl.LOCK_NB)
             except BlockingIOError as exc:
-                raise GitHubDeliveryConflict("a publication is running; query its saved state before retrying") from exc
+                raise GitHubDeliveryConflict(
+                    "a publication is running; query its saved state before retrying"
+                ) from exc
             yield
         finally:
             os.close(descriptor)
 
     def get(self, task_id):
-        return GitHubPublicationState(task_id=task_id, configured=bool(self.token_provider()), items=self.store.list(task_id))
+        return GitHubPublicationState(
+            task_id=task_id, configured=bool(self.token_provider()), items=self.store.list(task_id)
+        )
 
     def check(self, task_id, request):
         preview = self.previews.preview(task_id, request)
@@ -50,22 +61,34 @@ class GitHubPublicationService:
             existing = self.store.find(task_id, delivery_id=preview.plan.delivery_id)
             allowed = head is None and not pulls and existing is None
             if self.previews.preview(task_id, request).plan_sha256 != preview.plan_sha256:
-                raise GitHubDeliveryConflict("local approval changed during remote checks; reload the preview")
-            return GitHubPublicationCheck(preview=preview, actor=actor, remote_base_sha=base,
-                remote_head_sha=head, can_publish=allowed,
-                reason="" if allowed else "a branch, PR, or publication already exists; inspect the saved publication before retrying")
+                raise GitHubDeliveryConflict(
+                    "local approval changed during remote checks; reload the preview"
+                )
+            return GitHubPublicationCheck(
+                preview=preview,
+                actor=actor,
+                remote_base_sha=base,
+                remote_head_sha=head,
+                can_publish=allowed,
+                reason=""
+                if allowed
+                else "a branch, PR, or publication already exists; inspect the saved publication before retrying",
+            )
 
     def _validate_local(self, record):
         plan = record.plan
-        request = GitHubDeliveryPreviewRequest(base_branch=plan.base_branch, title=plan.title,
-                                               body=plan.body, draft=plan.draft)
+        request = GitHubDeliveryPreviewRequest(
+            base_branch=plan.base_branch, title=plan.title, body=plan.body, draft=plan.draft
+        )
         if self.previews.preview(record.task_id, request).plan_sha256 != record.plan_sha256:
             raise GitHubDeliveryConflict("approved publication plan changed; reload and review")
 
     def _identity(self, remote, record):
         actor = remote.identity(record.plan)
         if record.actor is not None and record.actor != actor:
-            raise GitHubDeliveryConflict("publication account changed; restore the original account before recovery")
+            raise GitHubDeliveryConflict(
+                "publication account changed; restore the original account before recovery"
+            )
         if record.actor is None:
             record.actor = actor
             self.store.save(record)
@@ -74,7 +97,9 @@ class GitHubPublicationService:
         record.pull_request = pull
         if pull.base_sha != record.plan.base_sha:
             record.status = "blocked"
-            record.error = "PR exists but its base moved; inspect the saved PR and revalidate before use"
+            record.error = (
+                "PR exists but its base moved; inspect the saved PR and revalidate before use"
+            )
         else:
             record.status = "completed"
             record.phase = "completed"
@@ -86,7 +111,9 @@ class GitHubPublicationService:
         if not values:
             return False
         if len(values) != 1 or not record.pr_attempted:
-            raise GitHubDeliveryConflict("a PR already uses these branches; it will not be adopted or duplicated")
+            raise GitHubDeliveryConflict(
+                "a PR already uses these branches; it will not be adopted or duplicated"
+            )
         self._complete(record, remote.read_pull(values[0], record.plan, record.actor))
         return True
 
@@ -108,10 +135,14 @@ class GitHubPublicationService:
             remote.require_base(record.plan)
             head = remote.branch(record.plan, record.plan.head_branch)
             if head is not None and (head != record.plan.head_sha or not record.push_attempted):
-                raise GitHubDeliveryConflict("remote delivery branch already exists or changed; it will not be overwritten")
+                raise GitHubDeliveryConflict(
+                    "remote delivery branch already exists or changed; it will not be overwritten"
+                )
             if head is None:
                 if record.branch_pushed:
-                    raise GitHubDeliveryConflict("published branch was removed; it will not be recreated automatically")
+                    raise GitHubDeliveryConflict(
+                        "published branch was removed; it will not be recreated automatically"
+                    )
                 record.phase = "push"
                 record.push_attempted = True
                 self.store.save(record)
@@ -121,12 +152,16 @@ class GitHubPublicationService:
                     self._identity(remote, record)
                     remote.require_base(record.plan)
                     if remote.branch(record.plan, record.plan.head_branch) is not None:
-                        raise GitHubDeliveryConflict("remote branch appeared during preparation; query before retrying")
+                        raise GitHubDeliveryConflict(
+                            "remote branch appeared during preparation; query before retrying"
+                        )
 
                 repo = self.tasks.get(record.task_id).repo_path
                 self.pusher.push(Path(repo), record.plan, token, before_push)
                 if remote.branch(record.plan, record.plan.head_branch) != record.plan.head_sha:
-                    raise GitHubPublicationError("push outcome could not be verified; query before retrying", uncertain=True)
+                    raise GitHubPublicationError(
+                        "push outcome could not be verified; query before retrying", uncertain=True
+                    )
             record.branch_pushed = True
             record.phase = "pull_request"
             self.store.save(record)
@@ -136,7 +171,9 @@ class GitHubPublicationService:
             self._identity(remote, record)
             remote.require_base(record.plan)
             if remote.branch(record.plan, record.plan.head_branch) != record.plan.head_sha:
-                raise GitHubDeliveryConflict("remote branch changed after push; PR creation stopped")
+                raise GitHubDeliveryConflict(
+                    "remote branch changed after push; PR creation stopped"
+                )
             if self._find_pull(remote, record):
                 return
             record.pr_attempted = True
@@ -151,7 +188,11 @@ class GitHubPublicationService:
                 raise
             self._complete(record, pull)
         except (GitHubDeliveryConflict, GitHubPublicationError) as exc:
-            record.status = "uncertain" if record.pr_attempted or getattr(exc, "uncertain", False) else "blocked"
+            record.status = (
+                "uncertain"
+                if record.pr_attempted or getattr(exc, "uncertain", False)
+                else "blocked"
+            )
             record.error = str(exc)
             self.store.save(record)
 
@@ -161,21 +202,34 @@ class GitHubPublicationService:
             replayed = record is not None
             if record is not None:
                 if record.submission != submission:
-                    raise GitHubDeliveryConflict("request_id was already used for another publication intent")
+                    raise GitHubDeliveryConflict(
+                        "request_id was already used for another publication intent"
+                    )
             else:
                 preview = self.previews.preview(task_id, submission.preview)
                 if preview.plan_sha256 != submission.plan_sha256:
-                    raise GitHubDeliveryConflict("preview changed; explicitly confirm the current plan")
+                    raise GitHubDeliveryConflict(
+                        "preview changed; explicitly confirm the current plan"
+                    )
                 record = self.store.find(task_id, delivery_id=preview.plan.delivery_id)
                 if record is not None:
                     if record.plan_sha256 != submission.plan_sha256:
-                        raise GitHubDeliveryConflict("this delivery already has a different confirmed publication plan")
+                        raise GitHubDeliveryConflict(
+                            "this delivery already has a different confirmed publication plan"
+                        )
                     replayed = True
                 else:
                     now = datetime.now(timezone.utc)
-                    record = GitHubPublicationRecord(publication_id=uuid4(), task_id=task_id,
-                        request_id=submission.request_id, submission=submission, plan_sha256=preview.plan_sha256,
-                        plan=preview.plan, created_at=now, updated_at=now)
+                    record = GitHubPublicationRecord(
+                        publication_id=uuid4(),
+                        task_id=task_id,
+                        request_id=submission.request_id,
+                        submission=submission,
+                        plan_sha256=preview.plan_sha256,
+                        plan=preview.plan,
+                        created_at=now,
+                        updated_at=now,
+                    )
                     self.store.create(record)
             if record.status == "completed":
                 return GitHubPublicationResponse(publication=record, replayed=True)

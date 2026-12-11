@@ -10,6 +10,7 @@ from .workspace import WorktreeWorkspace
 
 RunnerFactory = Callable[[Path, str], object]
 
+
 def profile_status(exit_code: int) -> str:
     """Profiles use 0 for pass, 1 for assertion failure, other codes for setup/errors."""
     return {0: "passed", 1: "failed"}.get(exit_code, "inconclusive")
@@ -42,7 +43,9 @@ def verify_patch(task: RepairTask, patch: str, runner_factory: RunnerFactory) ->
     try:
         with WorktreeWorkspace(task.repo_path, task.base_sha) as baseline_workspace:
             with runner_factory(baseline_workspace.path, task.workdir) as runner:
-                baseline_command = runner.run_result(task.verification.command, task.verification.timeout_seconds)
+                baseline_command = runner.run_result(
+                    task.verification.command, task.verification.timeout_seconds
+                )
             baseline_exit_code = baseline_command.exit_code
             baseline = BaselineResult(
                 status=profile_status(baseline_exit_code),
@@ -65,7 +68,6 @@ def verify_patch(task: RepairTask, patch: str, runner_factory: RunnerFactory) ->
                     baseline=baseline,
                     seconds=round(time.time() - started, 1),
                 )
-
 
         # Use a second worktree so bytecode caches, generated files and any stateful
         # test side effects from the baseline run cannot affect the candidate run.
@@ -94,7 +96,9 @@ def verify_patch(task: RepairTask, patch: str, runner_factory: RunnerFactory) ->
                 )
 
             with runner_factory(candidate_workspace.path, task.workdir) as runner:
-                command = runner.run_result(task.verification.command, task.verification.timeout_seconds)
+                command = runner.run_result(
+                    task.verification.command, task.verification.timeout_seconds
+                )
         exit_code = command.exit_code
         candidate_status = profile_status(exit_code)
         status = candidate_status if baseline.status == "failed" else "inconclusive"
@@ -116,12 +120,19 @@ def verify_patch(task: RepairTask, patch: str, runner_factory: RunnerFactory) ->
         error = f"{type(exc).__name__}: {exc}"
         candidate_status = "inconclusive" if baseline else "not_run"
         return ValidationResult(
-            status="inconclusive", profile_id=task.verification.id,
-            command=task.verification.command, base_sha=task.base_sha,
-            patch_sha256=patch_hash, error=error,
-            baseline=baseline or BaselineResult(
-                status="error", profile_id=task.verification.id,
-                command=task.verification.command, base_sha=task.base_sha, error=error,
+            status="inconclusive",
+            profile_id=task.verification.id,
+            command=task.verification.command,
+            base_sha=task.base_sha,
+            patch_sha256=patch_hash,
+            error=error,
+            baseline=baseline
+            or BaselineResult(
+                status="error",
+                profile_id=task.verification.id,
+                command=task.verification.command,
+                base_sha=task.base_sha,
+                error=error,
             ),
             candidate_status=candidate_status,
             candidate_error=error if baseline else "",

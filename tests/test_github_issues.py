@@ -149,7 +149,9 @@ def source_rows(client):
     path = client.app.state.task_store.path
     with sqlite3.connect(f"{path.as_uri()}?mode=ro", uri=True) as connection:
         assert connection.execute("SELECT count(*) FROM tasks").fetchone()[0] == 0
-        return connection.execute("SELECT * FROM github_issue_sources ORDER BY source_id").fetchall()
+        return connection.execute(
+            "SELECT * FROM github_issue_sources ORDER BY source_id"
+        ).fetchall()
 
 
 def assert_error(response, status):
@@ -199,7 +201,9 @@ def test_import_preserves_text_metadata_and_verifiable_raw_snapshot(client, gith
     assert raw.headers["content-type"].startswith("application/json")
     expected = {"api_version": API_VERSION, "repository": github.repository, "issue": github.issue}
     assert raw.json() == expected
-    canonical = json.dumps(expected, sort_keys=True, ensure_ascii=False, separators=(",", ":"), allow_nan=False)
+    canonical = json.dumps(
+        expected, sort_keys=True, ensure_ascii=False, separators=(",", ":"), allow_nan=False
+    )
     assert source.snapshot_sha256 == hashlib.sha256(canonical.encode("utf-8")).hexdigest()
     assert snapshot_digest(GitHubIssueSnapshot.model_validate(raw.json())) == source.snapshot_sha256
     assert_fetches(github, [REPO_API, ISSUE_API])
@@ -237,7 +241,9 @@ def test_public_repository_may_omit_visibility_and_have_no_default_branch(client
 
 
 def test_normalized_replay_survives_restart_without_network(open_api, github):
-    payload = submission(url="https://GITHUB.COM/OctoCat/Hello-World/issues/00042/?tab=comments#issuecomment-9")
+    payload = submission(
+        url="https://GITHUB.COM/OctoCat/Hello-World/issues/00042/?tab=comments#issuecomment-9"
+    )
     with open_api() as first:
         response = first.post(IMPORT, json=payload)
         assert response.status_code == 201, response.text
@@ -249,7 +255,9 @@ def test_normalized_replay_survives_restart_without_network(open_api, github):
     assert_fetches(github, [REPO_API, ISSUE_API])
 
     def offline(request):
-        pytest.fail("replay and GET must use the persisted snapshot, even when GitHub is unavailable")
+        pytest.fail(
+            "replay and GET must use the persisted snapshot, even when GitHub is unavailable"
+        )
 
     github.reply = offline
     with open_api() as restarted:
@@ -284,7 +292,9 @@ def test_new_request_id_fetches_new_immutable_snapshot(client, github):
     first = original.json()["source"]
     snapshot = client.get(f"{original.headers['location']}/snapshot").json()
     old_rows = source_rows(client)
-    github.issue.update(title="新标题 🐞", body="第二次快照", state="closed", updated_at="2026-10-08T00:00:00Z")
+    github.issue.update(
+        title="新标题 🐞", body="第二次快照", state="closed", updated_at="2026-10-08T00:00:00Z"
+    )
     github.repository["default_branch"] = "renamed-main"
     new = client.post(IMPORT, json=submission())
     assert new.status_code == 201 and new.json()["replayed"] is False
@@ -303,7 +313,9 @@ def test_new_request_id_fetches_new_immutable_snapshot(client, github):
     new_snapshot = client.get(f"{new.headers['location']}/snapshot").json()
     assert new_snapshot["issue"] == github.issue
     assert new_snapshot["repository"] == github.repository
-    assert second["snapshot_sha256"] == snapshot_digest(GitHubIssueSnapshot.model_validate(new_snapshot))
+    assert second["snapshot_sha256"] == snapshot_digest(
+        GitHubIssueSnapshot.model_validate(new_snapshot)
+    )
     assert all(row in source_rows(client) for row in old_rows)
     assert len(source_rows(client)) == 2
     assert_fetches(github, [REPO_API, ISSUE_API] * 2)
@@ -316,16 +328,19 @@ def test_snapshot_hash_ignores_http_json_formatting_and_key_order(client, github
     def pretty_json(request):
         data = github.repository if str(request.url) == REPO_API else github.issue
         data = dict(reversed(list(data.items())))
-        return httpx.Response(200, content=json.dumps(data, ensure_ascii=True, indent=4).encode("utf-8"))
+        return httpx.Response(
+            200, content=json.dumps(data, ensure_ascii=True, indent=4).encode("utf-8")
+        )
 
     github.reply = pretty_json
     second = client.post(IMPORT, json=submission())
     assert second.status_code == 201 and second.json()["replayed"] is False
     assert first.json()["source"]["source_id"] != second.json()["source"]["source_id"]
     assert first.json()["source"]["snapshot_sha256"] == second.json()["source"]["snapshot_sha256"]
-    assert client.get(f"{first.headers['location']}/snapshot").json() == client.get(
-        f"{second.headers['location']}/snapshot"
-    ).json()
+    assert (
+        client.get(f"{first.headers['location']}/snapshot").json()
+        == client.get(f"{second.headers['location']}/snapshot").json()
+    )
     assert len(source_rows(client)) == 2
 
 
@@ -335,7 +350,11 @@ def test_source_endpoints_are_read_only_and_do_not_refetch(client, github):
     location = imported.headers["location"]
     before = source_rows(client)
     source = imported.json()["source"]
-    expected_snapshot = {"api_version": API_VERSION, "repository": deepcopy(github.repository), "issue": deepcopy(github.issue)}
+    expected_snapshot = {
+        "api_version": API_VERSION,
+        "repository": deepcopy(github.repository),
+        "issue": deepcopy(github.issue),
+    }
     github.issue["body"] = "This live change must not appear on GET"
     for _ in range(2):
         assert client.get(location).json() == source
@@ -355,47 +374,60 @@ def test_unknown_and_invalid_source_ids_do_not_contact_github(client, github, so
     assert source_rows(client) == []
 
 
-@pytest.mark.parametrize("url", [
-    pytest.param("http://github.com/octocat/hello-world/issues/42", id="http"),
-    pytest.param("https://127.0.0.1/octocat/hello-world/issues/42", id="other-host"),
-    pytest.param("https://github.com.attacker.invalid/octocat/hello-world/issues/42", id="host-suffix"),
-    pytest.param("https://user:pass@github.com/octocat/hello-world/issues/42", id="userinfo"),
-    pytest.param("https://github.com:443/octocat/hello-world/issues/42", id="explicit-port"),
-    pytest.param("https://github.com/octocat/hello-world/pull/42", id="pull-path"),
-    pytest.param("https://github.com/octocat/hello-world", id="repository-only"),
-    pytest.param("https://github.com/octocat/hello-world/issues/0", id="zero-number"),
-    pytest.param("https://github.com/octocat/hello-world/issues/42/comments", id="extra-path"),
-    pytest.param("https://github.com/octocat/%2e%2e/issues/42", id="encoded-traversal"),
-    pytest.param("https://github.com/octocat/hello-world/issues/4\n2", id="control-character"),
-])
+@pytest.mark.parametrize(
+    "url",
+    [
+        pytest.param("http://github.com/octocat/hello-world/issues/42", id="http"),
+        pytest.param("https://127.0.0.1/octocat/hello-world/issues/42", id="other-host"),
+        pytest.param(
+            "https://github.com.attacker.invalid/octocat/hello-world/issues/42", id="host-suffix"
+        ),
+        pytest.param("https://user:pass@github.com/octocat/hello-world/issues/42", id="userinfo"),
+        pytest.param("https://github.com:443/octocat/hello-world/issues/42", id="explicit-port"),
+        pytest.param("https://github.com/octocat/hello-world/pull/42", id="pull-path"),
+        pytest.param("https://github.com/octocat/hello-world", id="repository-only"),
+        pytest.param("https://github.com/octocat/hello-world/issues/0", id="zero-number"),
+        pytest.param("https://github.com/octocat/hello-world/issues/42/comments", id="extra-path"),
+        pytest.param("https://github.com/octocat/%2e%2e/issues/42", id="encoded-traversal"),
+        pytest.param("https://github.com/octocat/hello-world/issues/4\n2", id="control-character"),
+    ],
+)
 def test_invalid_url_is_rejected_before_any_network_or_storage(client, github, url):
     assert_error(client.post(IMPORT, json=submission(url=url)), 422)
     assert_fetches(github, [])
     assert source_rows(client) == []
 
 
-@pytest.mark.parametrize("invalid", [
-    {"request_id": "not-a-uuid", "url": ISSUE_URL},
-    {"url": ISSUE_URL},
-    {"request_id": str(uuid4()), "url": None},
-    {"request_id": str(uuid4()), "url": ISSUE_URL, "token": "do-not-accept-tokens"},
-])
+@pytest.mark.parametrize(
+    "invalid",
+    [
+        {"request_id": "not-a-uuid", "url": ISSUE_URL},
+        {"url": ISSUE_URL},
+        {"request_id": str(uuid4()), "url": None},
+        {"request_id": str(uuid4()), "url": ISSUE_URL, "token": "do-not-accept-tokens"},
+    ],
+)
 def test_invalid_import_dto_is_rejected_without_network(client, github, invalid):
     assert_error(client.post(IMPORT, json=invalid), 422)
     assert_fetches(github, [])
     assert source_rows(client) == []
 
 
-@pytest.mark.parametrize("changes,status", [
-    pytest.param({"private": True}, 422, id="private-repo"),
-    pytest.param({"private": "false"}, 502, id="private-string"),
-    pytest.param({"private": 0}, 502, id="private-integer"),
-    pytest.param({"private": None}, 502, id="private-null"),
-    pytest.param({}, 502, id="private-missing"),
-    pytest.param({"visibility": "internal"}, 422, id="internal-visibility"),
-    pytest.param({"visibility": None}, 422, id="null-visibility"),
-])
-def test_repository_must_be_explicitly_public_before_fetching_issue(client, github, changes, status):
+@pytest.mark.parametrize(
+    "changes,status",
+    [
+        pytest.param({"private": True}, 422, id="private-repo"),
+        pytest.param({"private": "false"}, 502, id="private-string"),
+        pytest.param({"private": 0}, 502, id="private-integer"),
+        pytest.param({"private": None}, 502, id="private-null"),
+        pytest.param({}, 502, id="private-missing"),
+        pytest.param({"visibility": "internal"}, 422, id="internal-visibility"),
+        pytest.param({"visibility": None}, 422, id="null-visibility"),
+    ],
+)
+def test_repository_must_be_explicitly_public_before_fetching_issue(
+    client, github, changes, status
+):
     if changes:
         github.repository.update(changes)
     else:
@@ -405,7 +437,9 @@ def test_repository_must_be_explicitly_public_before_fetching_issue(client, gith
     assert source_rows(client) == []
 
 
-@pytest.mark.parametrize("pull_request", [None, {"url": "https://api.github.com/repos/octocat/hello-world/pulls/42"}])
+@pytest.mark.parametrize(
+    "pull_request", [None, {"url": "https://api.github.com/repos/octocat/hello-world/pulls/42"}]
+)
 def test_pull_request_key_is_rejected_even_when_null(client, github, pull_request):
     github.issue["pull_request"] = pull_request
     assert_error(client.post(IMPORT, json=submission()), 422)
@@ -413,15 +447,18 @@ def test_pull_request_key_is_rejected_even_when_null(client, github, pull_reques
     assert source_rows(client) == []
 
 
-@pytest.mark.parametrize("part,field,value", [
-    ("repository", "full_name", "attacker/hello-world"),
-    ("repository", "url", "https://untrusted.invalid/repos/octocat/hello-world"),
-    ("repository", "html_url", "https://github.com/octocat/other-repository"),
-    ("issue", "number", 43),
-    ("issue", "url", ISSUE_API.replace("/42", "/43")),
-    ("issue", "repository_url", f"{REPO_API}-other"),
-    ("issue", "html_url", ISSUE_URL.replace("/42", "/43")),
-])
+@pytest.mark.parametrize(
+    "part,field,value",
+    [
+        ("repository", "full_name", "attacker/hello-world"),
+        ("repository", "url", "https://untrusted.invalid/repos/octocat/hello-world"),
+        ("repository", "html_url", "https://github.com/octocat/other-repository"),
+        ("issue", "number", 43),
+        ("issue", "url", ISSUE_API.replace("/42", "/43")),
+        ("issue", "repository_url", f"{REPO_API}-other"),
+        ("issue", "html_url", ISSUE_URL.replace("/42", "/43")),
+    ],
+)
 def test_mismatched_github_identity_cannot_be_persisted(client, github, part, field, value):
     getattr(github, part)[field] = value
     assert_error(client.post(IMPORT, json=submission()), 502)
@@ -429,23 +466,31 @@ def test_mismatched_github_identity_cannot_be_persisted(client, github, part, fi
     assert source_rows(client) == []
 
 
-@pytest.mark.parametrize("field,value", [("id", True), ("body", {"html": "bad type"}), ("updated_at", "2026-10-08T00:00:00")])
+@pytest.mark.parametrize(
+    "field,value",
+    [("id", True), ("body", {"html": "bad type"}), ("updated_at", "2026-10-08T00:00:00")],
+)
 def test_malformed_required_issue_fields_are_upstream_errors(client, github, field, value):
     github.issue[field] = value
     assert_error(client.post(IMPORT, json=submission()), 502)
     assert source_rows(client) == []
 
 
-@pytest.mark.parametrize("endpoint,failure,status", [
-    pytest.param(REPO_API, httpx.ReadTimeout, 504, id="repository-timeout"),
-    pytest.param(ISSUE_API, httpx.ReadTimeout, 504, id="issue-timeout"),
-    pytest.param(ISSUE_API, httpx.ConnectError, 502, id="connection-failure"),
-    pytest.param(REPO_API, 404, 404, id="repository-not-found"),
-    pytest.param(ISSUE_API, 410, 404, id="issue-gone"),
-    pytest.param(ISSUE_API, 500, 502, id="upstream-server-error"),
-    pytest.param(ISSUE_API, 403, 502, id="forbidden-without-rate-limit"),
-])
-def test_upstream_failure_saves_nothing_and_same_request_can_retry(client, github, endpoint, failure, status):
+@pytest.mark.parametrize(
+    "endpoint,failure,status",
+    [
+        pytest.param(REPO_API, httpx.ReadTimeout, 504, id="repository-timeout"),
+        pytest.param(ISSUE_API, httpx.ReadTimeout, 504, id="issue-timeout"),
+        pytest.param(ISSUE_API, httpx.ConnectError, 502, id="connection-failure"),
+        pytest.param(REPO_API, 404, 404, id="repository-not-found"),
+        pytest.param(ISSUE_API, 410, 404, id="issue-gone"),
+        pytest.param(ISSUE_API, 500, 502, id="upstream-server-error"),
+        pytest.param(ISSUE_API, 403, 502, id="forbidden-without-rate-limit"),
+    ],
+)
+def test_upstream_failure_saves_nothing_and_same_request_can_retry(
+    client, github, endpoint, failure, status
+):
     def failing(request):
         if str(request.url) != endpoint:
             return None
@@ -471,20 +516,62 @@ def test_upstream_failure_saves_nothing_and_same_request_can_retry(client, githu
     assert len(source_rows(client)) == 1
 
 
-@pytest.mark.parametrize("endpoint,code,headers,message,delay", [
-    pytest.param(REPO_API, 403, {"X-RateLimit-Remaining": "0", "X-RateLimit-Reset": "1700000030"},
-                 "API rate limit exceeded", "30", id="primary-limit"),
-    pytest.param(ISSUE_API, 403, {"Retry-After": "17"}, "secondary rate limit", "17", id="secondary-limit"),
-    pytest.param(ISSUE_API, 403, {}, "You have exceeded a secondary RATE LIMIT.", None, id="message-only-limit"),
-    pytest.param(ISSUE_API, 429, {"Retry-After": "5"}, "too many requests", "5", id="http-429"),
-    pytest.param(ISSUE_API, 429, {"Retry-After": "-9"}, "too many requests", None, id="invalid-retry-after"),
-    pytest.param(ISSUE_API, 429, {"Retry-After": "9999999999"}, "too many requests", "86400", id="bounded-retry-after"),
-])
-def test_rate_limits_have_safe_retry_after_and_no_partial_source(client, github, monkeypatch,
-                                                               endpoint, code, headers, message, delay):
-    monkeypatch.setattr(github_module, "time", SimpleNamespace(monotonic=time.monotonic, time=lambda: 1700000000))
+@pytest.mark.parametrize(
+    "endpoint,code,headers,message,delay",
+    [
+        pytest.param(
+            REPO_API,
+            403,
+            {"X-RateLimit-Remaining": "0", "X-RateLimit-Reset": "1700000030"},
+            "API rate limit exceeded",
+            "30",
+            id="primary-limit",
+        ),
+        pytest.param(
+            ISSUE_API,
+            403,
+            {"Retry-After": "17"},
+            "secondary rate limit",
+            "17",
+            id="secondary-limit",
+        ),
+        pytest.param(
+            ISSUE_API,
+            403,
+            {},
+            "You have exceeded a secondary RATE LIMIT.",
+            None,
+            id="message-only-limit",
+        ),
+        pytest.param(ISSUE_API, 429, {"Retry-After": "5"}, "too many requests", "5", id="http-429"),
+        pytest.param(
+            ISSUE_API,
+            429,
+            {"Retry-After": "-9"},
+            "too many requests",
+            None,
+            id="invalid-retry-after",
+        ),
+        pytest.param(
+            ISSUE_API,
+            429,
+            {"Retry-After": "9999999999"},
+            "too many requests",
+            "86400",
+            id="bounded-retry-after",
+        ),
+    ],
+)
+def test_rate_limits_have_safe_retry_after_and_no_partial_source(
+    client, github, monkeypatch, endpoint, code, headers, message, delay
+):
+    monkeypatch.setattr(
+        github_module, "time", SimpleNamespace(monotonic=time.monotonic, time=lambda: 1700000000)
+    )
     github.reply = lambda request: (
-        httpx.Response(code, headers=headers, json={"message": message}) if str(request.url) == endpoint else None
+        httpx.Response(code, headers=headers, json={"message": message})
+        if str(request.url) == endpoint
+        else None
     )
     response = client.post(IMPORT, json=submission())
     assert_error(response, 429)
@@ -499,7 +586,8 @@ def test_rate_limits_have_safe_retry_after_and_no_partial_source(client, github,
 def test_redirect_is_not_followed_and_requires_canonical_issue_url(client, github, endpoint, code):
     github.reply = lambda request: (
         httpx.Response(code, headers={"Location": "https://untrusted.invalid/redirected"})
-        if str(request.url) == endpoint else None
+        if str(request.url) == endpoint
+        else None
     )
     response = client.post(IMPORT, json=submission())
     assert_error(response, 422)
@@ -508,9 +596,19 @@ def test_redirect_is_not_followed_and_requires_canonical_issue_url(client, githu
     assert source_rows(client) == []
 
 
-@pytest.mark.parametrize("malformation", [
-    "invalid-json", "non-object", "invalid-utf8", "NaN", "Infinity", "-Infinity", "1e999", "lone-surrogate",
-])
+@pytest.mark.parametrize(
+    "malformation",
+    [
+        "invalid-json",
+        "non-object",
+        "invalid-utf8",
+        "NaN",
+        "Infinity",
+        "-Infinity",
+        "1e999",
+        "lone-surrogate",
+    ],
+)
 def test_invalid_json_and_uncanonicalizable_snapshots_are_bad_gateway(client, github, malformation):
     if malformation == "invalid-json":
         content = b'{"number":42,'
@@ -521,13 +619,16 @@ def test_invalid_json_and_uncanonicalizable_snapshots_are_bad_gateway(client, gi
     elif malformation in ("NaN", "Infinity", "-Infinity", "1e999"):
         # Preserve the numeric token on the wire: dumping float("1e999")
         # would produce Infinity and miss the parse_float overflow path.
-        content = (json.dumps(github.issue, ensure_ascii=True)[:-1]
-                   + ', "extension":' + malformation + '}').encode("ascii")
+        content = (
+            json.dumps(github.issue, ensure_ascii=True)[:-1] + ', "extension":' + malformation + "}"
+        ).encode("ascii")
     else:
         # Unknown raw fields are retained, so canonicalization must validate them too.
         data = {**github.issue, "extension": "\ud800"}
         content = json.dumps(data, ensure_ascii=True).encode("ascii")
-    github.reply = lambda request: httpx.Response(200, content=content) if str(request.url) == ISSUE_API else None
+    github.reply = lambda request: (
+        httpx.Response(200, content=content) if str(request.url) == ISSUE_API else None
+    )
     assert_error(client.post(IMPORT, json=submission()), 502)
     assert_fetches(github, [REPO_API, ISSUE_API])
     assert source_rows(client) == []
@@ -539,7 +640,9 @@ def test_declared_response_over_two_mib_is_rejected_before_reading(client, githu
         yield b""
 
     github.reply = lambda request: httpx.Response(
-        200, headers={"Content-Length": str(MAX_BYTES + 1)}, stream=ByteStream(must_not_read()),
+        200,
+        headers={"Content-Length": str(MAX_BYTES + 1)},
+        stream=ByteStream(must_not_read()),
     )
     assert_error(client.post(IMPORT, json=submission()), 502)
     assert_fetches(github, [REPO_API])
@@ -548,10 +651,11 @@ def test_declared_response_over_two_mib_is_rejected_before_reading(client, githu
 
 def test_streamed_response_over_two_mib_cannot_hide_behind_content_length(client, github):
     content = json.dumps({**github.issue, "extension": "x" * MAX_BYTES}).encode("utf-8")
-    chunks = (content[offset:offset + 65536] for offset in range(0, len(content), 65536))
+    chunks = (content[offset : offset + 65536] for offset in range(0, len(content), 65536))
     github.reply = lambda request: (
         httpx.Response(200, headers={"Content-Length": "1"}, stream=ByteStream(chunks))
-        if str(request.url) == ISSUE_API else None
+        if str(request.url) == ISSUE_API
+        else None
     )
     assert_error(client.post(IMPORT, json=submission()), 502)
     assert_fetches(github, [REPO_API, ISSUE_API])
@@ -570,7 +674,9 @@ def test_gzip_response_is_rejected_without_iterating_or_decompressing_body(clien
             200,
             headers={"Content-Encoding": "gzip", "Content-Length": str(len(compressed))},
             stream=ByteStream(must_not_read()),
-        ) if str(request.url) == ISSUE_API else None
+        )
+        if str(request.url) == ISSUE_API
+        else None
     )
     assert_error(client.post(IMPORT, json=submission()), 502)
     assert_fetches(github, [REPO_API, ISSUE_API])
@@ -580,7 +686,9 @@ def test_gzip_response_is_rejected_without_iterating_or_decompressing_body(clien
 @pytest.mark.parametrize("stage", ["between-requests", "slow-issue-stream"])
 def test_total_deadline_is_enforced_without_sleeping(client, github, monkeypatch, stage):
     clock = [1000.0]
-    monkeypatch.setattr(github_module, "time", SimpleNamespace(monotonic=lambda: clock[0], time=time.time))
+    monkeypatch.setattr(
+        github_module, "time", SimpleNamespace(monotonic=lambda: clock[0], time=time.time)
+    )
     elapsed = github_module.IMPORT_TIMEOUT_SECONDS + 1
 
     def slow_chunks():
@@ -598,7 +706,9 @@ def test_total_deadline_is_enforced_without_sleeping(client, github, monkeypatch
 
     endpoint = REPO_API if stage == "between-requests" else ISSUE_API
     github.reply = lambda request: (
-        httpx.Response(200, stream=ByteStream(slow_chunks())) if str(request.url) == endpoint else None
+        httpx.Response(200, stream=ByteStream(slow_chunks()))
+        if str(request.url) == endpoint
+        else None
     )
     assert_error(client.post(IMPORT, json=submission()), 504)
     assert_fetches(github, [REPO_API] if endpoint == REPO_API else [REPO_API, ISSUE_API])
@@ -607,7 +717,9 @@ def test_total_deadline_is_enforced_without_sleeping(client, github, monkeypatch
 
 def test_issue_eof_after_deadline_returns_timeout_without_saving(client, github, monkeypatch):
     clock = [1000.0]
-    monkeypatch.setattr(github_module, "time", SimpleNamespace(monotonic=lambda: clock[0], time=time.time))
+    monkeypatch.setattr(
+        github_module, "time", SimpleNamespace(monotonic=lambda: clock[0], time=time.time)
+    )
 
     def late_eof():
         yield json.dumps(github.issue).encode("utf-8")
@@ -616,7 +728,9 @@ def test_issue_eof_after_deadline_returns_timeout_without_saving(client, github,
         clock[0] += github_module.IMPORT_TIMEOUT_SECONDS + 1
 
     github.reply = lambda request: (
-        httpx.Response(200, stream=ByteStream(late_eof())) if str(request.url) == ISSUE_API else None
+        httpx.Response(200, stream=ByteStream(late_eof()))
+        if str(request.url) == ISSUE_API
+        else None
     )
     assert_error(client.post(IMPORT, json=submission()), 504)
     assert_fetches(github, [REPO_API, ISSUE_API])
@@ -628,7 +742,9 @@ def test_second_request_io_timeouts_do_not_exceed_remaining_budget(client, githu
     deadline = clock[0] + github_module.IMPORT_TIMEOUT_SECONDS
     remaining = 0.25
     observed = []
-    monkeypatch.setattr(github_module, "time", SimpleNamespace(monotonic=lambda: clock[0], time=time.time))
+    monkeypatch.setattr(
+        github_module, "time", SimpleNamespace(monotonic=lambda: clock[0], time=time.time)
+    )
 
     def consume_repository_budget(request):
         observed.append((deadline - clock[0], dict(request.extensions["timeout"])))
@@ -686,7 +802,9 @@ def test_database_insert_failure_rolls_back_and_does_not_consume_request_id(clie
     assert len(source_rows(client)) == 1
 
 
-def test_unavailable_storage_reads_are_not_reported_as_missing_or_success(client, github, monkeypatch):
+def test_unavailable_storage_reads_are_not_reported_as_missing_or_success(
+    client, github, monkeypatch
+):
     imported = client.post(IMPORT, json=submission())
     assert imported.status_code == 201
     before = source_rows(client)
@@ -710,7 +828,9 @@ def test_corrupt_saved_snapshot_fails_reads_and_replays_without_refetching(clien
     snapshot = client.get(f"{location}/snapshot").json()
     snapshot["issue"]["body"] = "tampered after import"
     with sqlite3.connect(client.app.state.task_store.path) as connection:
-        connection.execute("UPDATE github_issue_sources SET snapshot_json = ?", (json.dumps(snapshot),))
+        connection.execute(
+            "UPDATE github_issue_sources SET snapshot_json = ?", (json.dumps(snapshot),)
+        )
     corrupt_rows = source_rows(client)
     assert_error(client.get(location), 500)
     assert_error(client.get(f"{location}/snapshot"), 500)

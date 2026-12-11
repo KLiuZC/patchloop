@@ -24,8 +24,11 @@ def _reject_json_constant(value: str) -> None:
 def _snapshot_json(snapshot: GitHubIssueSnapshot) -> str:
     try:
         return json.dumps(
-            snapshot.model_dump(mode="python"), sort_keys=True, ensure_ascii=False,
-            separators=(",", ":"), allow_nan=False,
+            snapshot.model_dump(mode="python"),
+            sort_keys=True,
+            ensure_ascii=False,
+            separators=(",", ":"),
+            allow_nan=False,
         )
     except (TypeError, ValueError) as exc:
         raise SourceCorrupt("Issue snapshot is not valid canonical JSON") from exc
@@ -55,15 +58,19 @@ class IssueSourceStore:
     @classmethod
     def _decode(cls, row: sqlite3.Row) -> tuple[IssueSource, GitHubIssueSnapshot]:
         try:
-            source = IssueSource.model_validate(json.loads(row["record_json"], parse_constant=_reject_json_constant))
+            source = IssueSource.model_validate(
+                json.loads(row["record_json"], parse_constant=_reject_json_constant)
+            )
             snapshot = GitHubIssueSnapshot.model_validate(
                 json.loads(row["snapshot_json"], parse_constant=_reject_json_constant),
             )
         except (TypeError, ValueError) as exc:
             raise SourceCorrupt("Stored issue source or snapshot is invalid JSON data") from exc
-        if (str(source.source_id) != row["source_id"]
-                or str(source.request_id) != row["request_id"]
-                or source.requested_url != row["requested_url"]):
+        if (
+            str(source.source_id) != row["source_id"]
+            or str(source.request_id) != row["request_id"]
+            or source.requested_url != row["requested_url"]
+        ):
             raise SourceCorrupt("Stored issue source does not match its lookup fields")
         cls._validate_snapshot(source, snapshot)
         return source, snapshot
@@ -71,21 +78,24 @@ class IssueSourceStore:
     def get(self, source_id: UUID) -> IssueSource | None:
         with self.task_store._connection() as connection:
             row = connection.execute(
-                "SELECT * FROM github_issue_sources WHERE source_id = ?", (str(source_id),),
+                "SELECT * FROM github_issue_sources WHERE source_id = ?",
+                (str(source_id),),
             ).fetchone()
         return self._decode(row)[0] if row is not None else None
 
     def get_snapshot(self, source_id: UUID) -> GitHubIssueSnapshot | None:
         with self.task_store._connection() as connection:
             row = connection.execute(
-                "SELECT * FROM github_issue_sources WHERE source_id = ?", (str(source_id),),
+                "SELECT * FROM github_issue_sources WHERE source_id = ?",
+                (str(source_id),),
             ).fetchone()
         return self._decode(row)[1] if row is not None else None
 
     def get_for_request(self, request_id: UUID) -> IssueSource | None:
         with self.task_store._connection() as connection:
             row = connection.execute(
-                "SELECT * FROM github_issue_sources WHERE request_id = ?", (str(request_id),),
+                "SELECT * FROM github_issue_sources WHERE request_id = ?",
+                (str(request_id),),
             ).fetchone()
         return self._decode(row)[0] if row is not None else None
 
@@ -93,7 +103,8 @@ class IssueSourceStore:
         with self.task_store._connection() as connection:
             connection.execute("BEGIN IMMEDIATE")
             existing = connection.execute(
-                "SELECT * FROM github_issue_sources WHERE request_id = ?", (str(source.request_id),),
+                "SELECT * FROM github_issue_sources WHERE request_id = ?",
+                (str(source.request_id),),
             ).fetchone()
             if existing is not None:
                 original, _ = self._decode(existing)
@@ -102,14 +113,26 @@ class IssueSourceStore:
                 return IssueImportResult(source=original, replayed=True)
 
             self._validate_snapshot(source, snapshot)
-            if connection.execute(
-                "SELECT 1 FROM github_issue_sources WHERE source_id = ?", (str(source.source_id),),
-            ).fetchone() is not None:
+            if (
+                connection.execute(
+                    "SELECT 1 FROM github_issue_sources WHERE source_id = ?",
+                    (str(source.source_id),),
+                ).fetchone()
+                is not None
+            ):
                 raise SourceConflict("source_id was already used for another import")
-            connection.execute("""
+            connection.execute(
+                """
                 INSERT INTO github_issue_sources (
                     source_id, request_id, requested_url, record_json, snapshot_json
                 ) VALUES (?, ?, ?, ?, ?)
-            """, (str(source.source_id), str(source.request_id), source.requested_url,
-                  source.model_dump_json(), _snapshot_json(snapshot)))
+            """,
+                (
+                    str(source.source_id),
+                    str(source.request_id),
+                    source.requested_url,
+                    source.model_dump_json(),
+                    _snapshot_json(snapshot),
+                ),
+            )
         return IssueImportResult(source=source, replayed=False)

@@ -22,11 +22,18 @@ class WorktreeWorkspace:
             raise ValueError(f"repository does not exist: {self.repo_path}")
         env = _git_environment()
         env["GIT_LFS_SKIP_SMUDGE"] = "1"
-        options = [*_GIT_OPTIONS, "-c", "protocol.file.allow=always", "-c", "submodule.recurse=false"]
+        options = [
+            *_GIT_OPTIONS,
+            "-c",
+            "protocol.file.allow=always",
+            "-c",
+            "submodule.recurse=false",
+        ]
         check = subprocess.run(
             ["git", *options, "rev-parse", "--is-inside-work-tree"],
             cwd=self.repo_path,
-            env=env, timeout=30,
+            env=env,
+            timeout=30,
             capture_output=True,
             text=True,
         )
@@ -42,13 +49,31 @@ class WorktreeWorkspace:
         # at an absolute host path that is unavailable inside the container.
         try:
             subprocess.run(
-                ["git", *options, "clone", "--no-checkout", "--template=", "--no-hardlinks", "--no-local",
-                 str(self.repo_path), str(self.path)],
-                check=True, capture_output=True, text=True, env=env, timeout=60,
+                [
+                    "git",
+                    *options,
+                    "clone",
+                    "--no-checkout",
+                    "--template=",
+                    "--no-hardlinks",
+                    "--no-local",
+                    str(self.repo_path),
+                    str(self.path),
+                ],
+                check=True,
+                capture_output=True,
+                text=True,
+                env=env,
+                timeout=60,
             )
             subprocess.run(
                 ["git", *options, "checkout", "--detach", self.base_sha],
-                cwd=self.path, check=True, capture_output=True, text=True, env=env, timeout=30,
+                cwd=self.path,
+                check=True,
+                capture_output=True,
+                text=True,
+                env=env,
+                timeout=30,
             )
         except BaseException:
             self.__exit__()

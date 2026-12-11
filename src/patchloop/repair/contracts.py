@@ -48,9 +48,15 @@ class RepairTask:
         if not patch or not (self.allowed_paths or self.protected_paths):
             return []
         from .patch_policy import PatchPolicyError, inspect_patch
+
         try:
-            inspect_patch(self.repo_path, self.base_sha, patch.encode("utf-8"),
-                          allowed_paths=self.allowed_paths, protected_paths=self.protected_paths)
+            inspect_patch(
+                self.repo_path,
+                self.base_sha,
+                patch.encode("utf-8"),
+                allowed_paths=self.allowed_paths,
+                protected_paths=self.protected_paths,
+            )
         except (PatchPolicyError, OSError, ValueError) as exc:
             return [str(exc)]
         return []

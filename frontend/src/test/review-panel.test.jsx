@@ -15,7 +15,7 @@ import { secondId, taskId } from './fixtures'
 import { issueTask } from './github-fixtures'
 
 vi.mock('../lib/reviews', async (importOriginal) => ({
-  ...await importOriginal(),
+  ...(await importOriginal()),
   getReview: vi.fn(),
   listReviews: vi.fn(),
   loadReviewSnapshot: vi.fn(),
@@ -23,10 +23,15 @@ vi.mock('../lib/reviews', async (importOriginal) => ({
 }))
 
 const evidence = Object.freeze({
-  base_sha: 'a'.repeat(40), patch_sha256: 'b'.repeat(64), validation_sha256: 'c'.repeat(64),
-  task_sha256: 'd'.repeat(64), summary_sha256: 'e'.repeat(64), record_sha256: 'f'.repeat(64),
+  base_sha: 'a'.repeat(40),
+  patch_sha256: 'b'.repeat(64),
+  validation_sha256: 'c'.repeat(64),
+  task_sha256: 'd'.repeat(64),
+  summary_sha256: 'e'.repeat(64),
+  record_sha256: 'f'.repeat(64),
 })
-const patch = 'diff --git a/version.py b/version.py\n--- a/version.py\n+++ b/version.py\n@@ -1 +1 @@\n-return version\n+return version.removeprefix("v")\n'
+const patch =
+  'diff --git a/version.py b/version.py\n--- a/version.py\n+++ b/version.py\n@@ -1 +1 @@\n-return version\n+return version.removeprefix("v")\n'
 const requestId = '630ac7b8-a3c0-4000-a000-000000000001'
 const otherRequestId = '630ac7b8-a3c0-4000-a000-000000000002'
 const storageKey = (id) => `patchloop:pending-review:${id}`
@@ -35,32 +40,60 @@ let server
 
 function reviewRecord(overrides = {}) {
   return {
-    task_id: taskId, review_id: '730ac7b8-a3c0-4000-a000-000000000001', request_id: requestId,
-    revision: 1, decision: 'accepted', comment: '已核对回归测试', evidence: { ...evidence },
-    created_at: '2026-10-07T07:00:00Z', ...overrides,
+    task_id: taskId,
+    review_id: '730ac7b8-a3c0-4000-a000-000000000001',
+    request_id: requestId,
+    revision: 1,
+    decision: 'accepted',
+    comment: '已核对回归测试',
+    evidence: { ...evidence },
+    created_at: '2026-10-07T07:00:00Z',
+    ...overrides,
   }
 }
 
 function reviewState(overrides = {}) {
   return {
-    task_id: taskId, status: 'pending', revision: 0, latest_review: null,
-    evidence: { ...evidence }, can_accept: true, can_reject: true, reason: '', ...overrides,
+    task_id: taskId,
+    status: 'pending',
+    revision: 0,
+    latest_review: null,
+    evidence: { ...evidence },
+    can_accept: true,
+    can_reject: true,
+    reason: '',
+    ...overrides,
   }
 }
 
 function requestBody(overrides = {}) {
-  return { request_id: requestId, expected_revision: 0, decision: 'accepted', comment: '保留这条意见', evidence: { ...evidence }, ...overrides }
+  return {
+    request_id: requestId,
+    expected_revision: 0,
+    decision: 'accepted',
+    comment: '保留这条意见',
+    evidence: { ...evidence },
+    ...overrides,
+  }
 }
 
 function checkedSnapshot(state = reviewState()) {
   return {
-    state: structuredClone(state), patch,
+    state: structuredClone(state),
+    patch,
     task: {
-      task_id: state.task_id, base_sha: state.evidence?.base_sha, repo_path: '/repo', workdir: '.',
-      goal: '仅修复小写 v 前缀', verification: { id: 'pytest', command: 'python -m pytest -q' },
+      task_id: state.task_id,
+      base_sha: state.evidence?.base_sha,
+      repo_path: '/repo',
+      workdir: '.',
+      goal: '仅修复小写 v 前缀',
+      verification: { id: 'pytest', command: 'python -m pytest -q' },
     },
     validation: {
-      status: 'passed', command: 'python -m pytest -q', patch_sha256: state.evidence?.patch_sha256, error: '',
+      status: 'passed',
+      command: 'python -m pytest -q',
+      patch_sha256: state.evidence?.patch_sha256,
+      error: '',
       baseline: { status: 'failed', exit_code: 1, seconds: 1, output: 'baseline: 1 failed' },
       candidate: { status: 'passed', exit_code: 0, seconds: 2, output: 'candidate: 4 passed' },
     },
@@ -79,10 +112,21 @@ function setState(state, id = taskId) {
 
 function recordSubmission(id, body) {
   const record = reviewRecord({
-    task_id: id, review_id: crypto.randomUUID(), request_id: body.request_id, revision: body.expected_revision + 1,
-    decision: body.decision, comment: body.comment, evidence: structuredClone(body.evidence),
+    task_id: id,
+    review_id: crypto.randomUUID(),
+    request_id: body.request_id,
+    revision: body.expected_revision + 1,
+    decision: body.decision,
+    comment: body.comment,
+    evidence: structuredClone(body.evidence),
   })
-  const current = reviewState({ task_id: id, status: record.decision, revision: record.revision, latest_review: record, evidence: record.evidence })
+  const current = reviewState({
+    task_id: id,
+    status: record.decision,
+    revision: record.revision,
+    latest_review: record,
+    evidence: record.evidence,
+  })
   setState(current, id)
   server[id].history.items.push(record)
   return { review: record, current, replayed: false }
@@ -90,14 +134,25 @@ function recordSubmission(id, body) {
 
 function deferred() {
   let resolve
-  const promise = new Promise((done) => { resolve = done })
+  const promise = new Promise((done) => {
+    resolve = done
+  })
   return { promise, resolve }
 }
 
 function mount(id = taskId, client = createQueryClient()) {
-  client.setDefaultOptions({ ...client.getDefaultOptions(), queries: { ...client.getDefaultOptions().queries, retry: false, gcTime: 0 } })
+  client.setDefaultOptions({
+    ...client.getDefaultOptions(),
+    queries: { ...client.getDefaultOptions().queries, retry: false, gcTime: 0 },
+  })
   if (!clients.includes(client)) clients.push(client)
-  const tree = (nextId) => <QueryClientProvider client={client}><MotionConfig reducedMotion="always"><ReviewPanel taskId={nextId} /></MotionConfig></QueryClientProvider>
+  const tree = (nextId) => (
+    <QueryClientProvider client={client}>
+      <MotionConfig reducedMotion="always">
+        <ReviewPanel taskId={nextId} />
+      </MotionConfig>
+    </QueryClientProvider>
+  )
   const view = render(tree(id))
   return { ...view, client, switchTask: (nextId) => view.rerender(tree(nextId)) }
 }
@@ -106,9 +161,18 @@ function openDecisionEditor() {
   const edit = screen.queryByRole('button', { name: '修改审查决定' })
   if (edit) fireEvent.click(edit)
 }
-const accept = () => { openDecisionEditor(); return screen.getByRole('button', { name: '接受补丁' }) }
-const reject = () => { openDecisionEditor(); return screen.getByRole('button', { name: '拒绝补丁' }) }
-const commentField = () => { openDecisionEditor(); return screen.getByRole('textbox', { name: '意见（选填）' }) }
+const accept = () => {
+  openDecisionEditor()
+  return screen.getByRole('button', { name: '接受补丁' })
+}
+const reject = () => {
+  openDecisionEditor()
+  return screen.getByRole('button', { name: '拒绝补丁' })
+}
+const commentField = () => {
+  openDecisionEditor()
+  return screen.getByRole('textbox', { name: '意见（选填）' })
+}
 const reload = () => screen.getByRole('button', { name: '重新加载审查资料' })
 const currentStatus = () => within(screen.getByText('当前状态').parentElement)
 
@@ -138,7 +202,12 @@ beforeEach(() => {
   loadReviewSnapshot.mockImplementation(async (id) => structuredClone(server[id].snapshot))
   submitReview.mockImplementation(async (id, body) => recordSubmission(id, body))
   // Every review boundary is mocked; any accidental real network request fails the test.
-  vi.stubGlobal('fetch', vi.fn(async () => { throw new Error('Unexpected real API request') }))
+  vi.stubGlobal(
+    'fetch',
+    vi.fn(async () => {
+      throw new Error('Unexpected real API request')
+    }),
+  )
 })
 
 afterEach(() => {
@@ -160,10 +229,13 @@ describe('人工审查交互', () => {
     setState(reviewState({ status: 'accepted', revision: 1, latest_review: record }))
     server[taskId].history.items = [record]
     const user = userEvent.setup()
-    mount(); await ready()
+    mount()
+    await ready()
     expect(screen.queryByRole('textbox', { name: '意见（选填）' })).not.toBeInTheDocument()
     expect(screen.queryByRole('button', { name: '接受补丁' })).not.toBeInTheDocument()
-    expect(screen.getByText('符合修改要求', { selector: '.review-decision-summary p' })).toBeVisible()
+    expect(
+      screen.getByText('符合修改要求', { selector: '.review-decision-summary p' }),
+    ).toBeVisible()
     expect(screen.getByText('查看验证命令').closest('details')).not.toHaveAttribute('open')
     expect(screen.getByText('审查历史（1）').closest('details')).not.toHaveAttribute('open')
     await user.click(screen.getByRole('button', { name: '修改审查决定' }))
@@ -178,16 +250,21 @@ describe('人工审查交互', () => {
     const goal = checked.task.goal
     const { source } = issueTask({ goal })
     source.repo_path = checked.task.repo_path
-    checked.task.goal += '\n\nThe following JSON is frozen GitHub Issue context\n' + JSON.stringify(source)
+    checked.task.goal +=
+      '\n\nThe following JSON is frozen GitHub Issue context\n' + JSON.stringify(source)
     checked.presentation = { goal, source }
     const rawGoal = checked.task.goal
     const user = userEvent.setup()
-    mount(); await ready()
+    mount()
+    await ready()
     const requirements = screen.getByRole('heading', { name: '任务要求' }).closest('section')
     expect(requirements).toHaveTextContent(goal)
     expect(requirements).not.toHaveTextContent('The following JSON')
     expect(requirements).not.toHaveTextContent('preparation_id')
-    expect(screen.getByRole('link', { name: 'example/repair-demo #42' })).toHaveAttribute('href', source.issue.url)
+    expect(screen.getByRole('link', { name: 'example/repair-demo #42' })).toHaveAttribute(
+      'href',
+      source.issue.url,
+    )
     expect(screen.getByRole('heading', { name: source.issue.title })).toBeVisible()
     expect(screen.getByText(/输入 v1.2.3 会报错/)).not.toBeVisible()
     await user.click(screen.getByText('查看 Issue 正文'))
@@ -200,13 +277,21 @@ describe('人工审查交互', () => {
 
   it('shows the checked patch, evidence, independent validation and newest history first', async () => {
     const first = reviewRecord({ comment: '第一次：核对通过' })
-    const latest = reviewRecord({ review_id: otherRequestId, request_id: otherRequestId, revision: 2, decision: 'rejected', comment: '第二次：修改超出范围' })
+    const latest = reviewRecord({
+      review_id: otherRequestId,
+      request_id: otherRequestId,
+      revision: 2,
+      decision: 'rejected',
+      comment: '第二次：修改超出范围',
+    })
     setState(reviewState({ status: 'rejected', revision: 2, latest_review: latest }))
     server[taskId].history.items = [first, latest]
     const user = userEvent.setup()
     mount()
     await ready()
-    expect(screen.getByRole('region', { name: '代码差异' })).toHaveTextContent('+return version.removeprefix("v")')
+    expect(screen.getByRole('region', { name: '代码差异' })).toHaveTextContent(
+      '+return version.removeprefix("v")',
+    )
     const requirements = screen.getByRole('heading', { name: '任务要求' }).closest('section')
     expect(requirements).toHaveTextContent('仅修复小写 v 前缀')
     const inspection = screen.getByRole('heading', { name: '检查修改' }).closest('section')
@@ -252,7 +337,11 @@ describe('人工审查交互', () => {
     setState(reviewState({ can_accept: false }))
     server[taskId].snapshot.task.status = 'completed'
     server[taskId].snapshot.validation.status = 'failed'
-    server[taskId].snapshot.validation.candidate = { status: 'failed', exit_code: 1, output: 'candidate failed' }
+    server[taskId].snapshot.validation.candidate = {
+      status: 'failed',
+      exit_code: 1,
+      output: 'candidate failed',
+    }
     const user = userEvent.setup()
     mount()
     await ready()
@@ -263,7 +352,10 @@ describe('人工审查交互', () => {
     await user.type(commentField(), '执行已完成，但测试仍然失败')
     await user.click(reject())
     await screen.findByText('审查已保存。')
-    expect(submitReview).toHaveBeenCalledWith(taskId, expect.objectContaining({ decision: 'rejected', comment: '执行已完成，但测试仍然失败' }))
+    expect(submitReview).toHaveBeenCalledWith(
+      taskId,
+      expect.objectContaining({ decision: 'rejected', comment: '执行已完成，但测试仍然失败' }),
+    )
   })
 
   it('honors both server permission flags even when the candidate validation passed', async () => {
@@ -304,10 +396,17 @@ describe('人工审查交互', () => {
     await user.click(accept())
     await screen.findByText('审查已保存。')
     expect(submitReview).toHaveBeenCalledExactlyOnceWith(taskId, {
-      request_id: expect.stringMatching(/^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i),
-      expected_revision: 3, decision: 'accepted', comment, evidence,
+      request_id: expect.stringMatching(
+        /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i,
+      ),
+      expected_revision: 3,
+      decision: 'accepted',
+      comment,
+      evidence,
     })
-    expect(getReview.mock.invocationCallOrder.at(-1)).toBeLessThan(submitReview.mock.invocationCallOrder[0])
+    expect(getReview.mock.invocationCallOrder.at(-1)).toBeLessThan(
+      submitReview.mock.invocationCallOrder[0],
+    )
     expect(commentField()).toHaveValue('')
     expect(accept()).toBeDisabled()
     expect(reject()).toBeEnabled()
@@ -336,34 +435,49 @@ describe('人工审查交互', () => {
     await screen.findByText('审查已保存。')
   })
 
-  it.each(['revision', 'hash'])('blocks a preflight %s change, preserves the comment and requires explicit reload', async (change) => {
-    const user = userEvent.setup()
-    mount()
-    await ready()
-    await user.type(commentField(), '需要重新核对，但不要丢失意见')
-    const latest = change === 'revision'
-      ? reviewState({ status: 'rejected', revision: 1, latest_review: reviewRecord({ decision: 'rejected' }) })
-      : reviewState({ evidence: { ...evidence, patch_sha256: '1'.repeat(64) } })
-    setState(latest)
-    server[taskId].snapshot.patch = patch.replace('removeprefix("v")', 'lstrip("v")')
-    await user.click(accept())
-    await screen.findByText(/你的意见已保留/)
-    expect(submitReview).not.toHaveBeenCalled()
-    expect(commentField()).toHaveValue('需要重新核对，但不要丢失意见')
-    expect(accept()).toBeDisabled()
-    expect(reject()).toBeDisabled()
-    expect(loadReviewSnapshot).toHaveBeenCalledTimes(1)
-    expect(screen.getByRole('region', { name: '代码差异' })).toHaveTextContent('removeprefix')
-    await user.click(accept())
-    expect(submitReview).not.toHaveBeenCalled()
-    await user.click(reload())
-    await waitFor(() => expect(accept()).toBeEnabled())
-    expect(screen.getByRole('region', { name: '代码差异' })).toHaveTextContent('lstrip')
-    expect(commentField()).toHaveValue('需要重新核对，但不要丢失意见')
-    await user.click(accept())
-    await screen.findByText('审查已保存。')
-    expect(submitReview).toHaveBeenCalledExactlyOnceWith(taskId, expect.objectContaining({ expected_revision: latest.revision, evidence: latest.evidence, comment: '需要重新核对，但不要丢失意见' }))
-  })
+  it.each(['revision', 'hash'])(
+    'blocks a preflight %s change, preserves the comment and requires explicit reload',
+    async (change) => {
+      const user = userEvent.setup()
+      mount()
+      await ready()
+      await user.type(commentField(), '需要重新核对，但不要丢失意见')
+      const latest =
+        change === 'revision'
+          ? reviewState({
+              status: 'rejected',
+              revision: 1,
+              latest_review: reviewRecord({ decision: 'rejected' }),
+            })
+          : reviewState({ evidence: { ...evidence, patch_sha256: '1'.repeat(64) } })
+      setState(latest)
+      server[taskId].snapshot.patch = patch.replace('removeprefix("v")', 'lstrip("v")')
+      await user.click(accept())
+      await screen.findByText(/你的意见已保留/)
+      expect(submitReview).not.toHaveBeenCalled()
+      expect(commentField()).toHaveValue('需要重新核对，但不要丢失意见')
+      expect(accept()).toBeDisabled()
+      expect(reject()).toBeDisabled()
+      expect(loadReviewSnapshot).toHaveBeenCalledTimes(1)
+      expect(screen.getByRole('region', { name: '代码差异' })).toHaveTextContent('removeprefix')
+      await user.click(accept())
+      expect(submitReview).not.toHaveBeenCalled()
+      await user.click(reload())
+      await waitFor(() => expect(accept()).toBeEnabled())
+      expect(screen.getByRole('region', { name: '代码差异' })).toHaveTextContent('lstrip')
+      expect(commentField()).toHaveValue('需要重新核对，但不要丢失意见')
+      await user.click(accept())
+      await screen.findByText('审查已保存。')
+      expect(submitReview).toHaveBeenCalledExactlyOnceWith(
+        taskId,
+        expect.objectContaining({
+          expected_revision: latest.revision,
+          evidence: latest.evidence,
+          comment: '需要重新核对，但不要丢失意见',
+        }),
+      )
+    },
+  )
 
   it('does not silently resend an HTTP 409 and requires reload before a new request', async () => {
     submitReview.mockRejectedValueOnce(new ApiError('revision conflict', 409))
@@ -420,7 +534,13 @@ describe('人工审查交互', () => {
     await ready()
     const body = await uncertainSubmission(user)
     const old = reviewRecord({ request_id: body.request_id, comment: body.comment })
-    const latest = reviewRecord({ review_id: otherRequestId, request_id: otherRequestId, revision: 2, decision: 'rejected', comment: '后续审查已拒绝' })
+    const latest = reviewRecord({
+      review_id: otherRequestId,
+      request_id: otherRequestId,
+      revision: 2,
+      decision: 'rejected',
+      comment: '后续审查已拒绝',
+    })
     const current = reviewState({ status: 'rejected', revision: 2, latest_review: latest })
     setState(current)
     server[taskId].history.items = [old, latest]
@@ -462,7 +582,13 @@ describe('人工审查交互', () => {
     const body = await uncertainSubmission(user)
     await user.click(screen.getByRole('button', { name: '核对提交结果' }))
     await screen.findByText('尚未确认这次提交，可使用原请求重试。')
-    server[taskId].history.items = [reviewRecord({ request_id: body.request_id, comment: body.comment, evidence: { ...evidence, record_sha256: '1'.repeat(64) } })]
+    server[taskId].history.items = [
+      reviewRecord({
+        request_id: body.request_id,
+        comment: body.comment,
+        evidence: { ...evidence, record_sha256: '1'.repeat(64) },
+      }),
+    ]
     await user.click(screen.getByRole('button', { name: '核对提交结果' }))
     await screen.findByText('尚未确认这次提交，可使用原请求重试。')
     expect(commentField()).toHaveValue(body.comment)
@@ -479,7 +605,9 @@ describe('人工审查交互', () => {
     await ready()
     const first = await uncertainSubmission(user, '只属于任务 A')
     view.switchTask(secondId)
-    await waitFor(() => expect(loadReviewSnapshot).toHaveBeenCalledWith(secondId, expect.anything()))
+    await waitFor(() =>
+      expect(loadReviewSnapshot).toHaveBeenCalledWith(secondId, expect.anything()),
+    )
     await ready()
     expect(commentField()).toHaveValue('')
     expect(commentField()).toBeEnabled()
@@ -489,7 +617,10 @@ describe('人工审查交互', () => {
     await user.type(commentField(), '只属于任务 B')
     await user.click(reject())
     await screen.findByText('审查已保存。')
-    expect(submitReview.mock.calls[1]).toEqual([secondId, expect.objectContaining({ decision: 'rejected', comment: '只属于任务 B' })])
+    expect(submitReview.mock.calls[1]).toEqual([
+      secondId,
+      expect.objectContaining({ decision: 'rejected', comment: '只属于任务 B' }),
+    ])
     expect(submitReview.mock.calls[1][1].request_id).not.toBe(first.request_id)
   })
 
@@ -537,7 +668,10 @@ describe('人工审查交互', () => {
     expect(sessionStorage.getItem(storageKey(taskId))).toBeNull()
     await user.click(accept())
     await screen.findByText('审查已保存。')
-    expect(submitReview).toHaveBeenCalledExactlyOnceWith(taskId, expect.objectContaining({ comment }))
+    expect(submitReview).toHaveBeenCalledExactlyOnceWith(
+      taskId,
+      expect.objectContaining({ comment }),
+    )
     restored.unmount()
     mount(taskId, first.client)
     await ready()
@@ -548,7 +682,11 @@ describe('人工审查交互', () => {
   it('does not let a late response for the previous task clear the new task pending request', async () => {
     const post = deferred()
     submitReview.mockReturnValueOnce(post.promise)
-    const secondBody = requestBody({ request_id: otherRequestId, decision: 'rejected', comment: '任务 B 的未确认意见' })
+    const secondBody = requestBody({
+      request_id: otherRequestId,
+      decision: 'rejected',
+      comment: '任务 B 的未确认意见',
+    })
     sessionStorage.setItem(storageKey(secondId), JSON.stringify(secondBody))
     const user = userEvent.setup()
     const view = mount()
@@ -605,7 +743,11 @@ describe('人工审查交互', () => {
     await user.click(accept())
     await screen.findByText('审查已保存。')
     expect(submitReview).toHaveBeenCalledWith(taskId, expect.objectContaining({ comment: html }))
-    await waitFor(() => expect(within(screen.getByRole('list', { name: '审查历史' })).getAllByText(html)).toHaveLength(2))
+    await waitFor(() =>
+      expect(
+        within(screen.getByRole('list', { name: '审查历史' })).getAllByText(html),
+      ).toHaveLength(2),
+    )
     expect(container.querySelector('img, script')).toBeNull()
   })
 
@@ -614,7 +756,9 @@ describe('人工审查交互', () => {
     const user = userEvent.setup()
     mount()
     await ready()
-    expect(await screen.findByRole('alert')).toHaveTextContent('无法读取审查接口，请确认任务存在且后端已更新。')
+    expect(await screen.findByRole('alert')).toHaveTextContent(
+      '无法读取审查接口，请确认任务存在且后端已更新。',
+    )
     expect(currentStatus().getByText('暂无法读取')).toBeVisible()
     expect(accept()).toBeDisabled()
     expect(reject()).toBeDisabled()
@@ -650,7 +794,12 @@ describe('人工审查交互', () => {
   })
 
   it('does not permit either decision when no saved repair evidence exists', async () => {
-    const state = reviewState({ evidence: null, can_accept: false, can_reject: false, reason: 'no saved repair evidence' })
+    const state = reviewState({
+      evidence: null,
+      can_accept: false,
+      can_reject: false,
+      reason: 'no saved repair evidence',
+    })
     server[taskId].state = state
     server[taskId].snapshot = { state, task: null, patch: null, validation: null }
     mount()
@@ -694,7 +843,13 @@ describe('人工审查交互', () => {
     await user.click(accept())
     await waitFor(() => expect(submitReview).toHaveBeenCalledTimes(1))
     const oldResponse = recordSubmission(taskId, submitReview.mock.calls[0][1])
-    const latest = reviewRecord({ review_id: otherRequestId, request_id: otherRequestId, revision: 2, decision: 'rejected', comment: '另一位审查者已拒绝' })
+    const latest = reviewRecord({
+      review_id: otherRequestId,
+      request_id: otherRequestId,
+      revision: 2,
+      decision: 'rejected',
+      comment: '另一位审查者已拒绝',
+    })
     const current = reviewState({ status: 'rejected', revision: 2, latest_review: latest })
     setState(current)
     server[taskId].history.items.push(latest)
@@ -719,7 +874,10 @@ describe('人工审查交互', () => {
     await user.type(commentField(), '基于第二次审查重新决定')
     await user.click(accept())
     await waitFor(() => expect(submitReview).toHaveBeenCalledTimes(2))
-    expect(submitReview.mock.calls[1][1]).toMatchObject({ expected_revision: 2, comment: '基于第二次审查重新决定' })
+    expect(submitReview.mock.calls[1][1]).toMatchObject({
+      expected_revision: 2,
+      comment: '基于第二次审查重新决定',
+    })
     await screen.findByText('已记录 3 次审查')
   })
 
@@ -738,7 +896,9 @@ describe('人工审查交互', () => {
     const readsBefore = getReview.mock.calls.length
     getReview.mockReturnValueOnce(staleRead.promise)
     let refetch
-    act(() => { refetch = client.invalidateQueries({ queryKey: ['review', taskId], exact: true }) })
+    act(() => {
+      refetch = client.invalidateQueries({ queryKey: ['review', taskId], exact: true })
+    })
     await waitFor(() => expect(getReview).toHaveBeenCalledTimes(readsBefore + 1))
     expect(client.isFetching({ queryKey: ['review', taskId], exact: true })).toBe(1)
     const response = recordSubmission(taskId, submitReview.mock.calls[0][1])
@@ -777,9 +937,17 @@ describe('人工审查交互', () => {
     await user.type(commentField(), '资料恢复后仍需重新核对')
     getReview.mockReturnValueOnce(lateRead.promise)
     let refetch
-    act(() => { refetch = client.invalidateQueries({ queryKey: ['review', taskId], exact: true }) })
+    act(() => {
+      refetch = client.invalidateQueries({ queryKey: ['review', taskId], exact: true })
+    })
     expect(client.isFetching({ queryKey: ['review', taskId], exact: true })).toBe(1)
-    const stale = { ...accepted, status: 'stale', evidence: null, can_accept: false, can_reject: false }
+    const stale = {
+      ...accepted,
+      status: 'stale',
+      evidence: null,
+      can_accept: false,
+      can_reject: false,
+    }
     act(() => client.setQueryData(['review', taskId], stale))
     expect(await currentStatus().findByText('审查已过期')).toBeVisible()
     expect(accept()).toBeDisabled()
@@ -872,7 +1040,11 @@ describe('人工审查交互', () => {
     mount()
     await ready()
     const body = await uncertainSubmission(user)
-    const found = reviewRecord({ request_id: body.request_id, comment: body.comment, revision: body.expected_revision + 2 })
+    const found = reviewRecord({
+      request_id: body.request_id,
+      comment: body.comment,
+      revision: body.expected_revision + 2,
+    })
     server[taskId].history.items = [found]
     setState(reviewState({ status: 'accepted', revision: found.revision, latest_review: found }))
     await user.click(screen.getByRole('button', { name: '核对提交结果' }))
@@ -892,7 +1064,11 @@ describe('人工审查交互', () => {
     mount()
     await ready()
     const body = await uncertainSubmission(user)
-    const found = reviewRecord({ request_id: body.request_id, comment: body.comment, revision: body.expected_revision + 1 })
+    const found = reviewRecord({
+      request_id: body.request_id,
+      comment: body.comment,
+      revision: body.expected_revision + 1,
+    })
     server[taskId].history.items = [found]
     const readsBefore = getReview.mock.calls.length
     await user.click(screen.getByRole('button', { name: '核对提交结果' }))

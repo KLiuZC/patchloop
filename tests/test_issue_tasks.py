@@ -26,20 +26,26 @@ from test_repair import ScriptedLLM, response, tool_call
 
 
 def git(root, *args):
-    return subprocess.run(["git", "-C", str(root), *args], capture_output=True, text=True, check=True).stdout.strip()
+    return subprocess.run(
+        ["git", "-C", str(root), *args], capture_output=True, text=True, check=True
+    ).stdout.strip()
 
 
 @pytest.fixture
 def prepared(tmp_path):
     def no_network(request):
         pytest.fail("Issue task creation must not contact GitHub")
-    app = create_app(tmp_path / "data/tasks.sqlite3", github_transport=httpx.MockTransport(no_network))
+
+    app = create_app(
+        tmp_path / "data/tasks.sqlite3", github_transport=httpx.MockTransport(no_network)
+    )
     store = app.state.task_store
     store.initialize()
     source, snapshot = make_source()
     source.body = "Calling value() returns 1; expected 2."
     snapshot.issue["body"] = source.body
     from patchloop.api.source_store import snapshot_digest
+
     source.snapshot_sha256 = snapshot_digest(snapshot)
     IssueSourceStore(store).save(source, snapshot)
     service = app.state.repository_service
@@ -48,7 +54,9 @@ def prepared(tmp_path):
     repo.mkdir(parents=True)
     git(repo, "init", "-q", "--template=")
     (repo / "calc.py").write_text("def value():\n    return 1\n")
-    (repo / "test_calc.py").write_text("from calc import value\n\ndef test_value():\n    assert value() == 2\n")
+    (repo / "test_calc.py").write_text(
+        "from calc import value\n\ndef test_value():\n    assert value() == 2\n"
+    )
     (repo / "pytest.ini").write_text("[pytest]\npythonpath = .\n")
     git(repo, "add", ".")
     git(repo, "-c", "user.name=test", "-c", "user.email=test@example.com", "commit", "-qm", "base")
@@ -56,24 +64,49 @@ def prepared(tmp_path):
     (repo / ".git/config").write_bytes(_CONFIG)
     now = datetime.now(timezone.utc)
     prep = RepositoryPreparation(
-        preparation_id=preparation_id, request_id=uuid4(), source_id=source.source_id,
-        repository=source.repository, requested_ref=None, clone_url=source.repository.html_url + ".git",
-        repo_path=str(repo), created_at=now, updated_at=now,
+        preparation_id=preparation_id,
+        request_id=uuid4(),
+        source_id=source.source_id,
+        repository=source.repository,
+        requested_ref=None,
+        clone_url=source.repository.html_url + ".git",
+        repo_path=str(repo),
+        created_at=now,
+        updated_at=now,
     )
     service.store.create(prep)
-    prep = prep.model_copy(update={"status": "ready", "resolved_ref": "main", "resolved_at": now,
-                                   "base_sha": sha, "finished_at": now})
+    prep = prep.model_copy(
+        update={
+            "status": "ready",
+            "resolved_ref": "main",
+            "resolved_at": now,
+            "base_sha": sha,
+            "finished_at": now,
+        }
+    )
     service.store.update(prep)
     with TestClient(app) as client:
-        yield SimpleNamespace(app=app, client=client, store=store, repo=repo, preparation=prep,
-                              source=source, tmp=tmp_path)
+        yield SimpleNamespace(
+            app=app,
+            client=client,
+            store=store,
+            repo=repo,
+            preparation=prep,
+            source=source,
+            tmp=tmp_path,
+        )
 
 
 def payload(prepared, **changes):
-    return {"request_id": str(uuid4()), "preparation_id": str(prepared.preparation.preparation_id),
-            "goal": "Fix value(); only modify calc.py.", "verification_command": f"{sys.executable} -m pytest -q",
-            "execution": {"image": "patchloop-toy", "max_model_calls": 10},
-            "path_policy": {"allowed_paths": ["calc.py"]}, **changes}
+    return {
+        "request_id": str(uuid4()),
+        "preparation_id": str(prepared.preparation.preparation_id),
+        "goal": "Fix value(); only modify calc.py.",
+        "verification_command": f"{sys.executable} -m pytest -q",
+        "execution": {"image": "patchloop-toy", "max_model_calls": 10},
+        "path_policy": {"allowed_paths": ["calc.py"]},
+        **changes,
+    }
 
 
 def test_create_query_restart_replay_and_freeze(prepared):
@@ -105,9 +138,17 @@ def test_create_query_restart_replay_and_freeze(prepared):
     assert len(prepared.client.get("/tasks").json()["items"]) == 1
 
 
-@pytest.mark.parametrize("field,value", [("goal", "different"), ("verification_command", "exit 0"),
-                                          ("execution", {"image": "other"}), ("workdir", "src"),
-                                          ("path_policy", {"protected_paths": []}), ("preparation_id", str(uuid4()))])
+@pytest.mark.parametrize(
+    "field,value",
+    [
+        ("goal", "different"),
+        ("verification_command", "exit 0"),
+        ("execution", {"image": "other"}),
+        ("workdir", "src"),
+        ("path_policy", {"protected_paths": []}),
+        ("preparation_id", str(uuid4())),
+    ],
+)
 def test_conflicting_retry_never_creates_second_task(prepared, field, value):
     body = payload(prepared)
     assert prepared.client.post("/tasks/from-issue", json=body).status_code == 201
@@ -115,24 +156,49 @@ def test_conflicting_retry_never_creates_second_task(prepared, field, value):
     assert len(prepared.client.get("/tasks").json()["items"]) == 1
 
 
-@pytest.mark.parametrize("changes", [{"goal": " "}, {"verification_command": ""}, {"execution": None},
-                                    {"execution": {}}, {"repo_path": "/tmp"}, {"base_sha": "a" * 40},
-                                    {"source_id": str(uuid4())}, {"workdir": "../escape"},
-                                    {"workdir": "/tmp"}, {"workdir": "src//foo"}])
+@pytest.mark.parametrize(
+    "changes",
+    [
+        {"goal": " "},
+        {"verification_command": ""},
+        {"execution": None},
+        {"execution": {}},
+        {"repo_path": "/tmp"},
+        {"base_sha": "a" * 40},
+        {"source_id": str(uuid4())},
+        {"workdir": "../escape"},
+        {"workdir": "/tmp"},
+        {"workdir": "src//foo"},
+    ],
+)
 def test_invalid_inputs_do_not_enqueue(prepared, changes):
-    assert prepared.client.post("/tasks/from-issue", json=payload(prepared, **changes)).status_code == 422
+    assert (
+        prepared.client.post("/tasks/from-issue", json=payload(prepared, **changes)).status_code
+        == 422
+    )
     assert prepared.client.get("/tasks").json()["items"] == []
 
 
-@pytest.mark.parametrize("mutation", ["dirty", "untracked", "head", "config", "missing", "symlink", "not-ready"])
+@pytest.mark.parametrize(
+    "mutation", ["dirty", "untracked", "head", "config", "missing", "symlink", "not-ready"]
+)
 def test_unusable_preparation_cannot_create_task(prepared, mutation):
     if mutation == "dirty":
         (prepared.repo / "calc.py").write_text("changed")
     elif mutation == "untracked":
         (prepared.repo / "new.txt").write_text("new")
     elif mutation == "head":
-        git(prepared.repo, "-c", "user.name=test", "-c", "user.email=test@example.com",
-            "commit", "--allow-empty", "-qm", "next")
+        git(
+            prepared.repo,
+            "-c",
+            "user.name=test",
+            "-c",
+            "user.email=test@example.com",
+            "commit",
+            "--allow-empty",
+            "-qm",
+            "next",
+        )
     elif mutation == "config":
         git(prepared.repo, "config", "core.filemode", "false")
     elif mutation == "missing":
@@ -152,10 +218,17 @@ def test_unusable_preparation_cannot_create_task(prepared, mutation):
 
 
 def test_missing_preparation(prepared):
-    assert prepared.client.post("/tasks/from-issue", json=payload(prepared, preparation_id=str(uuid4()))).status_code == 404
+    assert (
+        prepared.client.post(
+            "/tasks/from-issue", json=payload(prepared, preparation_id=str(uuid4()))
+        ).status_code
+        == 404
+    )
 
 
-@pytest.mark.parametrize("workdir", ["absent", ".git", ".git/objects", ".GIT", ".Git/objects", "calc.py"])
+@pytest.mark.parametrize(
+    "workdir", ["absent", ".git", ".git/objects", ".GIT", ".Git/objects", "calc.py"]
+)
 def test_workdir_must_be_a_real_code_directory(prepared, workdir):
     response_ = prepared.client.post("/tasks/from-issue", json=payload(prepared, workdir=workdir))
     assert response_.status_code == 409
@@ -164,7 +237,9 @@ def test_workdir_must_be_a_real_code_directory(prepared, workdir):
 def test_concurrent_retries_make_one_runnable_task(prepared):
     submission = IssueTaskSubmission.model_validate(payload(prepared))
     with ThreadPoolExecutor(max_workers=4) as pool:
-        results = list(pool.map(lambda _: prepared.app.state.issue_task_service.submit(submission), range(4)))
+        results = list(
+            pool.map(lambda _: prepared.app.state.issue_task_service.submit(submission), range(4))
+        )
     assert len({item.task.task_id for item in results}) == 1
     assert sum(not item.replayed for item in results) == 1
     assert len(prepared.client.get("/tasks").json()["items"]) == 1
@@ -173,8 +248,10 @@ def test_concurrent_retries_make_one_runnable_task(prepared):
 def test_worker_detects_checkout_changes_before_model_or_docker(prepared, monkeypatch):
     task = prepared.client.post("/tasks/from-issue", json=payload(prepared)).json()["task"]
     (prepared.repo / "calc.py").write_text("changed after submission")
+
     def forbidden(*args, **kwargs):
         pytest.fail("Must reject changed checkout before Docker or model initialization")
+
     monkeypatch.setattr("patchloop.worker.LLM", forbidden)
     monkeypatch.setattr("patchloop.worker.subprocess.run", forbidden)
     # RepositoryCheckout uses Popen, not worker's docker subprocess.run.
@@ -186,24 +263,42 @@ def test_worker_detects_checkout_changes_before_model_or_docker(prepared, monkey
 def complete_repair_review(prepared):
     created = prepared.client.post("/tasks/from-issue", json=payload(prepared)).json()["task"]
     task_id = UUID(created["task_id"])
-    llm = ScriptedLLM([
-        response(tool_call("edit", "bash", json.dumps({"cmd": "printf 'def value():\\n    return 2\\n' > calc.py"}))),
-        SimpleNamespace(content="Fixed.", tool_calls=[]),
-    ])
+    llm = ScriptedLLM(
+        [
+            response(
+                tool_call(
+                    "edit",
+                    "bash",
+                    json.dumps({"cmd": "printf 'def value():\\n    return 2\\n' > calc.py"}),
+                )
+            ),
+            SimpleNamespace(content="Fixed.", tool_calls=[]),
+        ]
+    )
+
     def executor(record, artifacts):
-        return RepairRunner(record.to_repair_task(), artifacts,
-                            lambda root, wd: LocalRunner(root / wd)).run(llm)
-    assert TaskWorker(prepared.store, executor=executor, log=lambda _: None).run(task_id=task_id) == 1
+        return RepairRunner(
+            record.to_repair_task(), artifacts, lambda root, wd: LocalRunner(root / wd)
+        ).run(llm)
+
+    assert (
+        TaskWorker(prepared.store, executor=executor, log=lambda _: None).run(task_id=task_id) == 1
+    )
     task = prepared.store.get(task_id)
     assert task.status == "completed" and task.validation_status == "passed"
     assert task.source.issue == prepared.source
     assert _saved_result(task) == task.result
     review = prepared.client.get(f"/tasks/{task_id}/review").json()
     assert review["can_accept"] is True, review
-    accepted = prepared.client.post(f"/tasks/{task_id}/reviews", json={
-        "request_id": str(uuid4()), "expected_revision": 0, "decision": "accepted",
-        "evidence": review["evidence"],
-    })
+    accepted = prepared.client.post(
+        f"/tasks/{task_id}/reviews",
+        json={
+            "request_id": str(uuid4()),
+            "expected_revision": 0,
+            "decision": "accepted",
+            "evidence": review["evidence"],
+        },
+    )
     assert accepted.status_code == 201, accepted.text
     assert accepted.json()["current"]["status"] == "accepted"
     assert (prepared.repo / "calc.py").read_text() == "def value():\n    return 1\n"
@@ -216,7 +311,9 @@ def test_complete_repair_review_and_recovery_with_frozen_context(prepared):
 
 def test_failed_transaction_does_not_leave_orphan_task(prepared):
     with prepared.store._connection() as db:
-        db.execute("CREATE TRIGGER reject_request BEFORE INSERT ON issue_task_requests BEGIN SELECT RAISE(ABORT, 'test fault'); END")
+        db.execute(
+            "CREATE TRIGGER reject_request BEFORE INSERT ON issue_task_requests BEGIN SELECT RAISE(ABORT, 'test fault'); END"
+        )
     result = prepared.client.post("/tasks/from-issue", json=payload(prepared))
     assert result.status_code == 503
     assert prepared.client.get("/tasks").json()["items"] == []
@@ -224,11 +321,13 @@ def test_failed_transaction_does_not_leave_orphan_task(prepared):
 
 def test_repository_inspection_does_not_hold_database_write_lock(prepared, monkeypatch):
     original = prepared.app.state.repository_service.checkout.inspect
+
     def inspect(*args, **kwargs):
         # A competing worker write must remain possible during Git inspection.
         with prepared.store._connection() as db:
             db.execute("BEGIN IMMEDIATE")
         return original(*args, **kwargs)
+
     monkeypatch.setattr(prepared.app.state.repository_service.checkout, "inspect", inspect)
     assert prepared.client.post("/tasks/from-issue", json=payload(prepared)).status_code == 201
 

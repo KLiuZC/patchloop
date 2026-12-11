@@ -15,8 +15,19 @@ from fastapi.testclient import TestClient
 from patchloop.api import create_app
 from patchloop.api import github_delivery as preview_module
 from patchloop.api.models import TaskSource
-from test_delivery import (client, repository, make_candidate, decide, delivery_body,
-                           post_delivery, rev, git, files, source_snapshot, branches)
+from test_delivery import (
+    client,
+    repository,
+    make_candidate,
+    decide,
+    delivery_body,
+    post_delivery,
+    rev,
+    git,
+    files,
+    source_snapshot,
+    branches,
+)
 from test_repository_store import make_source
 
 
@@ -51,11 +62,20 @@ def candidate_factory(make_candidate, repository):
         issue, _ = make_source()
         if title is not None:
             issue.title = title
-        source = TaskSource(
-            preparation_id=uuid4(), issue=issue, repo_path=str(repository), base_sha=rev(repository),
-            resolved_ref="main", resolved_at=datetime.now(timezone.utc),
-        ) if with_source else None
+        source = (
+            TaskSource(
+                preparation_id=uuid4(),
+                issue=issue,
+                repo_path=str(repository),
+                base_sha=rev(repository),
+                resolved_ref="main",
+                resolved_at=datetime.now(timezone.utc),
+            )
+            if with_source
+            else None
+        )
         return make_candidate(source=source, decision=decision, legacy=legacy)
+
     return make
 
 
@@ -68,8 +88,10 @@ def delivered(client, candidate_factory):
 
 
 def preview(client, candidate, **changes):
-    return client.post(f"/tasks/{candidate.task.task_id}/github-delivery/preview",
-                       json={"base_branch": "main", **changes})
+    return client.post(
+        f"/tasks/{candidate.task.task_id}/github-delivery/preview",
+        json={"base_branch": "main", **changes},
+    )
 
 
 def dump_database(client):
@@ -80,16 +102,24 @@ def dump_database(client):
 def update_delivery(client, record, **changes):
     changed = {**record, **changes}
     with client.app.state.task_store._connection() as connection:
-        connection.execute("UPDATE task_deliveries SET record_json=? WHERE delivery_id=?",
-                           (json.dumps(changed), record["delivery_id"]))
+        connection.execute(
+            "UPDATE task_deliveries SET record_json=? WHERE delivery_id=?",
+            (json.dumps(changed), record["delivery_id"]),
+        )
     return changed
 
 
 def test_preview_binds_real_commit_and_evidence_without_mutating_anything(client, delivered):
     candidate, record = delivered
     worktree = Path(record["worktree_path"])
-    before = (dump_database(client), source_snapshot(candidate.repo), files(candidate.repo, include_git=True),
-              files(worktree), branches(candidate.repo), files(Path(candidate.task.artifacts_dir)))
+    before = (
+        dump_database(client),
+        source_snapshot(candidate.repo),
+        files(candidate.repo, include_git=True),
+        files(worktree),
+        branches(candidate.repo),
+        files(Path(candidate.task.artifacts_dir)),
+    )
     response = preview(client, candidate)
     assert response.status_code == 200, response.text
     value = response.json()
@@ -108,17 +138,36 @@ def test_preview_binds_real_commit_and_evidence_without_mutating_anything(client
     assert plan["head_branch"] == record["branch"] and plan["head_sha"] == record["commit_sha"]
     assert plan["tree_sha"] == candidate.tree
     assert plan["changed_paths"] == candidate.changed_paths
-    assert plan["verification"] == {"command": candidate.task.verification_command,
-        "baseline_status": "failed", "baseline_exit_code": 1, "candidate_status": "passed", "candidate_exit_code": 0}
+    assert plan["verification"] == {
+        "command": candidate.task.verification_command,
+        "baseline_status": "failed",
+        "baseline_exit_code": 1,
+        "candidate_status": "passed",
+        "candidate_exit_code": 0,
+    }
     assert plan["draft"] is True
     assert plan["title"] == "修复 #42：保留历史问题"
-    for content in [candidate.task.goal, candidate.task.verification_command, plan["issue_url"], "退出码 1", "退出码 0"]:
+    for content in [
+        candidate.task.goal,
+        candidate.task.verification_command,
+        plan["issue_url"],
+        "退出码 1",
+        "退出码 0",
+    ]:
         assert content in plan["body"]
     assert str(candidate.repo) not in plan["body"] and str(worktree) not in plan["body"]
-    encoded = json.dumps(plan, ensure_ascii=False, sort_keys=True, separators=(",", ":"), allow_nan=False).encode()
+    encoded = json.dumps(
+        plan, ensure_ascii=False, sort_keys=True, separators=(",", ":"), allow_nan=False
+    ).encode()
     assert value["plan_sha256"] == hashlib.sha256(encoded).hexdigest()
-    after = (dump_database(client), source_snapshot(candidate.repo), files(candidate.repo, include_git=True),
-             files(worktree), branches(candidate.repo), files(Path(candidate.task.artifacts_dir)))
+    after = (
+        dump_database(client),
+        source_snapshot(candidate.repo),
+        files(candidate.repo, include_git=True),
+        files(worktree),
+        branches(candidate.repo),
+        files(Path(candidate.task.artifacts_dir)),
+    )
     assert after == before
 
 
@@ -135,10 +184,15 @@ def test_repeat_and_restart_are_read_only_and_keep_the_plan_fingerprint(client, 
         assert restored.json()["plan_sha256"] == first["plan_sha256"]
 
 
-@pytest.mark.parametrize("changes", [
-    {"title": "  手工调整标题 🐛  "}, {"body": "## 修改说明\n\n保留我的原文。\n"},
-    {"base_branch": "release/1.x"}, {"draft": False},
-])
+@pytest.mark.parametrize(
+    "changes",
+    [
+        {"title": "  手工调整标题 🐛  "},
+        {"body": "## 修改说明\n\n保留我的原文。\n"},
+        {"base_branch": "release/1.x"},
+        {"draft": False},
+    ],
+)
 def test_edits_change_fingerprint_but_not_the_approved_patch(client, delivered, changes):
     candidate, _ = delivered
     original = preview(client, candidate).json()
@@ -152,20 +206,38 @@ def test_edits_change_fingerprint_but_not_the_approved_patch(client, delivered, 
     assert edited["remote_checks"] == "not_checked"
 
 
-@pytest.mark.parametrize("payload", [
-    {}, {"base_branch": ""}, {"base_branch": "-main"}, {"base_branch": "main\nother"},
-    {"base_branch": "main..next"}, {"base_branch": "main@{1}"}, {"base_branch": "refs/heads/main"},
-    {"base_branch": "HEAD"}, {"base_branch": "x.lock"}, {"base_branch": "a//b"},
-    {"base_branch": "a/b "}, {"base_branch": "main", "title": " "},
-    {"base_branch": "main", "title": "a\nb"}, {"base_branch": "main", "title": "x" * 257},
-    {"base_branch": "main", "body": "\0"}, {"base_branch": "main", "body": "\ud800"},
-    {"base_branch": "main", "body": "x" * 60001}, {"base_branch": "main", "draft": "false"},
-    {"base_branch": "main", "repository": "other/repo"}, {"base_branch": "main", "head_sha": "a" * 40},
-    {"base_branch": "main", "token": "not-a-credential"},
-])
+@pytest.mark.parametrize(
+    "payload",
+    [
+        {},
+        {"base_branch": ""},
+        {"base_branch": "-main"},
+        {"base_branch": "main\nother"},
+        {"base_branch": "main..next"},
+        {"base_branch": "main@{1}"},
+        {"base_branch": "refs/heads/main"},
+        {"base_branch": "HEAD"},
+        {"base_branch": "x.lock"},
+        {"base_branch": "a//b"},
+        {"base_branch": "a/b "},
+        {"base_branch": "main", "title": " "},
+        {"base_branch": "main", "title": "a\nb"},
+        {"base_branch": "main", "title": "x" * 257},
+        {"base_branch": "main", "body": "\0"},
+        {"base_branch": "main", "body": "\ud800"},
+        {"base_branch": "main", "body": "x" * 60001},
+        {"base_branch": "main", "draft": "false"},
+        {"base_branch": "main", "repository": "other/repo"},
+        {"base_branch": "main", "head_sha": "a" * 40},
+        {"base_branch": "main", "token": "not-a-credential"},
+    ],
+)
 def test_invalid_or_retargeted_inputs_are_rejected_before_lookup(client, payload):
-    response = client.post(f"/tasks/{uuid4()}/github-delivery/preview",
-                           content=json.dumps(payload), headers={"Content-Type": "application/json"})
+    response = client.post(
+        f"/tasks/{uuid4()}/github-delivery/preview",
+        content=json.dumps(payload),
+        headers={"Content-Type": "application/json"},
+    )
     assert response.status_code == 422, response.text
 
 
@@ -176,7 +248,9 @@ def test_unknown_task_returns_404_and_publication_requires_confirmation(client):
 
 
 @pytest.mark.parametrize("decision", [None, "rejected", "accepted"])
-def test_current_accepted_review_and_completed_delivery_are_required(client, candidate_factory, decision):
+def test_current_accepted_review_and_completed_delivery_are_required(
+    client, candidate_factory, decision
+):
     candidate = candidate_factory(decision=decision)
     response = preview(client, candidate)
     assert response.status_code == 409, response.text
@@ -204,7 +278,10 @@ def test_changed_evidence_is_not_previewed(client, delivered, file):
     assert preview(client, candidate).status_code == 409
 
 
-@pytest.mark.parametrize("mutation", ["worktree-dirty", "worktree-missing", "branch-moved", "symbolic-ref", "source-head"])
+@pytest.mark.parametrize(
+    "mutation",
+    ["worktree-dirty", "worktree-missing", "branch-moved", "symbolic-ref", "source-head"],
+)
 def test_changed_local_delivery_is_blocked_without_repairing_it(client, delivered, mutation):
     candidate, record = delivered
     worktree = Path(record["worktree_path"])
@@ -224,11 +301,19 @@ def test_changed_local_delivery_is_blocked_without_repairing_it(client, delivere
     assert files(candidate.repo, include_git=True) == before
 
 
-@pytest.mark.parametrize("changes", [
-    {"status": "preparing"}, {"status": "failed", "error": "interrupted"},
-    {"commit_sha": None}, {"tree_sha": None}, {"review_revision": 99},
-    {"target_head": "a" * 40}, {"task_id": str(uuid4())}, {"branch": "unreviewed"},
-])
+@pytest.mark.parametrize(
+    "changes",
+    [
+        {"status": "preparing"},
+        {"status": "failed", "error": "interrupted"},
+        {"commit_sha": None},
+        {"tree_sha": None},
+        {"review_revision": 99},
+        {"target_head": "a" * 40},
+        {"task_id": str(uuid4())},
+        {"branch": "unreviewed"},
+    ],
+)
 def test_incomplete_or_mismatched_delivery_records_are_blocked(client, delivered, changes):
     candidate, record = delivered
     update_delivery(client, record, **changes)
@@ -238,12 +323,20 @@ def test_incomplete_or_mismatched_delivery_records_are_blocked(client, delivered
 @pytest.mark.parametrize("mutation", ["wrong-parent", "merge-parent", "wrong-tree"])
 def test_commit_must_have_exactly_the_approved_parent_and_tree(client, delivered, mutation):
     candidate, record = delivered
-    tree = rev(candidate.repo, candidate.task.base_sha + "^{tree}") if mutation == "wrong-tree" else record["tree_sha"]
+    tree = (
+        rev(candidate.repo, candidate.task.base_sha + "^{tree}")
+        if mutation == "wrong-tree"
+        else record["tree_sha"]
+    )
     parent = record["commit_sha"] if mutation == "wrong-parent" else candidate.task.base_sha
     parents = ["-p", parent]
     if mutation == "merge-parent":
         parents += ["-p", record["commit_sha"]]
-    changed_sha = git(candidate.repo, "commit-tree", tree, *parents, input=b"changed commit\n").decode().strip()
+    changed_sha = (
+        git(candidate.repo, "commit-tree", tree, *parents, input=b"changed commit\n")
+        .decode()
+        .strip()
+    )
     git(Path(record["worktree_path"]), "reset", "--hard", changed_sha)
     update_delivery(client, record, commit_sha=changed_sha, tree_sha=tree)
     response = preview(client, candidate)

@@ -20,7 +20,9 @@ class Trajectory:
         self._write({"type": "turn", **record})
 
     def budget_reminder(self, turn: int, remaining: int, message: dict) -> None:
-        self._write({"type": "budget_reminder", "turn": turn, "remaining": remaining, "message": message})
+        self._write(
+            {"type": "budget_reminder", "turn": turn, "remaining": remaining, "message": message}
+        )
 
     def finish_required(self, turn: int, message: dict) -> None:
         self._write({"type": "finish_required", "turn": turn, "message": message})

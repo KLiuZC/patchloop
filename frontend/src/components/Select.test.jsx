@@ -13,11 +13,28 @@ const options = [
 
 function Example({ disabled = false, onSubmit = () => {}, onChange = () => {} }) {
   const [value, setValue] = useState('')
-  return <form data-testid="select-form" onSubmit={(event) => { event.preventDefault(); onSubmit() }}>
-    <label htmlFor="architecture">镜像架构</label>
-    <Select id="architecture" name="platform" value={value} disabled={disabled} options={options}
-      onValueChange={(next) => { setValue(next); onChange(next) }} />
-  </form>
+  return (
+    <form
+      data-testid="select-form"
+      onSubmit={(event) => {
+        event.preventDefault()
+        onSubmit()
+      }}
+    >
+      <label htmlFor="architecture">镜像架构</label>
+      <Select
+        id="architecture"
+        name="platform"
+        value={value}
+        disabled={disabled}
+        options={options}
+        onValueChange={(next) => {
+          setValue(next)
+          onChange(next)
+        }}
+      />
+    </form>
+  )
 }
 
 describe('Select', () => {

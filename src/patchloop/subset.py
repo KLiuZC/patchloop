@@ -38,8 +38,11 @@ def select_subset(
     """Stratified by difficulty and spread across repositories; deterministic for a given seed."""
     excluded = set(exclude)
     pool = [
-        r for r in instances
-        if r["repo"] in repos and r["instance_id"] not in excluded and r["difficulty"] in DIFFICULTY_MIX
+        r
+        for r in instances
+        if r["repo"] in repos
+        and r["instance_id"] not in excluded
+        and r["difficulty"] in DIFFICULTY_MIX
     ]
     random.Random(seed).shuffle(pool)
 
@@ -49,12 +52,17 @@ def select_subset(
     progress = True
     while sum(remaining.values()) and progress:
         progress = False
-        for difficulty in DIFFICULTY_MIX:  # round-robin over buckets keeps the mix balanced as we go
+        for (
+            difficulty
+        ) in DIFFICULTY_MIX:  # round-robin over buckets keeps the mix balanced as we go
             if not remaining[difficulty]:
                 continue
             candidates = [
-                r for r in pool
-                if r["difficulty"] == difficulty and r["instance_id"] not in chosen_ids and per_repo[r["repo"]] < cap
+                r
+                for r in pool
+                if r["difficulty"] == difficulty
+                and r["instance_id"] not in chosen_ids
+                and per_repo[r["repo"]] < cap
             ]
             if not candidates:
                 continue

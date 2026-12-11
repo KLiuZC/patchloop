@@ -29,13 +29,13 @@ uv run agent serve
 
 ## 配置
 
-| 配置 | 默认值或位置 | 作用 |
-| --- | --- | --- |
-| 开发地址 | `http://127.0.0.1:5173` | Vite 开发服务 |
-| 预览地址 | `http://127.0.0.1:4173` | 本地检查构建产物 |
+| 配置                   | 默认值或位置            | 作用                         |
+| ---------------------- | ----------------------- | ---------------------------- |
+| 开发地址               | `http://127.0.0.1:5173` | Vite 开发服务                |
+| 预览地址               | `http://127.0.0.1:4173` | 本地检查构建产物             |
 | `PATCHLOOP_API_TARGET` | `http://127.0.0.1:8000` | 开发与预览服务的后端代理目标 |
-| 本地环境文件 | `frontend/.env.local` | 覆盖开发环境配置，不纳入 Git |
-| 代理前缀 | `/api` | 转发到后端时移除该前缀 |
+| 本地环境文件           | `frontend/.env.local`   | 覆盖开发环境配置，不纳入 Git |
+| 代理前缀               | `/api`                  | 转发到后端时移除该前缀       |
 
 后端地址变化时，准备本地配置文件：
 
@@ -49,28 +49,28 @@ test -f frontend/.env.local || cp frontend/.env.example frontend/.env.local
 
 ## 页面与路由
 
-| 路由 | 页面文件 | 职责 |
-| --- | --- | --- |
-| `/tasks` | [TaskList.jsx](src/pages/TaskList.jsx) | 任务列表、状态筛选、分页与刷新 |
-| `/tasks/new` | [NewTask.jsx](src/pages/NewTask.jsx) | 本地仓库任务配置与提交 |
-| `/tasks/github` | [GithubTask.jsx](src/pages/GithubTask.jsx) | Issue 导入、仓库准备与关联任务创建 |
+| 路由             | 页面文件                                   | 职责                                         |
+| ---------------- | ------------------------------------------ | -------------------------------------------- |
+| `/tasks`         | [TaskList.jsx](src/pages/TaskList.jsx)     | 任务列表、状态筛选、分页与刷新               |
+| `/tasks/new`     | [NewTask.jsx](src/pages/NewTask.jsx)       | 本地仓库任务配置与提交                       |
+| `/tasks/github`  | [GithubTask.jsx](src/pages/GithubTask.jsx) | Issue 导入、仓库准备与关联任务创建           |
 | `/tasks/:taskId` | [TaskDetail.jsx](src/pages/TaskDetail.jsx) | 概览、代码改动、执行日志、验证报告与人工审查 |
 
 根路径与未匹配路径跳转到 `/tasks`。路由定义见 [App.jsx](src/App.jsx)，公共导航和页面框架位于 [Layout.jsx](src/components/Layout.jsx)。
 
 ## 代码组织
 
-| 目录或模块 | 职责 |
-| --- | --- |
-| [main.jsx](src/main.jsx) | 路由、查询客户端及动态效果设置 |
-| `src/pages/` | 页面组合与流程入口 |
-| `src/components/` | 共享表单、内容展示、审查与交付面板 |
-| [lib/api.js](src/lib/api.js)、[query-client.js](src/lib/query-client.js) | 请求封装、响应校验、缓存及重试策略 |
-| [lib/task.js](src/lib/task.js)、[artifacts.js](src/lib/artifacts.js) | 状态与表单数据、补丁及轨迹解析 |
-| [lib/github.js](src/lib/github.js)、[reviews.js](src/lib/reviews.js)、[delivery.js](src/lib/delivery.js)、[publications.js](src/lib/publications.js) | 领域接口、数据核对和恢复规则 |
-| `src/lib/*-draft.js` | Issue 流程、待确认审查请求和发布草稿的会话保存 |
-| [styles.css](src/styles.css) | 页面样式、响应式布局与可访问性适配 |
-| `src/test/`、`*.test.js`、`*.test.jsx` | 页面联调测试、组件及数据处理测试 |
+| 目录或模块                                                                                                                                           | 职责                                           |
+| ---------------------------------------------------------------------------------------------------------------------------------------------------- | ---------------------------------------------- |
+| [main.jsx](src/main.jsx)                                                                                                                             | 路由、查询客户端及动态效果设置                 |
+| `src/pages/`                                                                                                                                         | 页面组合与流程入口                             |
+| `src/components/`                                                                                                                                    | 共享表单、内容展示、审查与交付面板             |
+| [lib/api.js](src/lib/api.js)、[query-client.js](src/lib/query-client.js)                                                                             | 请求封装、响应校验、缓存及重试策略             |
+| [lib/task.js](src/lib/task.js)、[artifacts.js](src/lib/artifacts.js)                                                                                 | 状态与表单数据、补丁及轨迹解析                 |
+| [lib/github.js](src/lib/github.js)、[reviews.js](src/lib/reviews.js)、[delivery.js](src/lib/delivery.js)、[publications.js](src/lib/publications.js) | 领域接口、数据核对和恢复规则                   |
+| `src/lib/*-draft.js`                                                                                                                                 | Issue 流程、待确认审查请求和发布草稿的会话保存 |
+| [styles.css](src/styles.css)                                                                                                                         | 页面样式、响应式布局与可访问性适配             |
+| `src/test/`、`*.test.js`、`*.test.jsx`                                                                                                               | 页面联调测试、组件及数据处理测试               |
 
 关键组件与行为规则的对应关系见[交互约定中的实现索引](../docs/frontend-behavior.md#实现与测试索引)。
 
@@ -101,10 +101,10 @@ npm --prefix frontend run preview
 
 ## 相关文档
 
-| 文档 | 内容 |
-| --- | --- |
-| [使用指南](../docs/usage.md) | 页面操作、任务配置及异常处理 |
+| 文档                                         | 内容                             |
+| -------------------------------------------- | -------------------------------- |
+| [使用指南](../docs/usage.md)                 | 页面操作、任务配置及异常处理     |
 | [前端交互约定](../docs/frontend-behavior.md) | 请求恢复、审查证据和内容展示规则 |
-| [API 参考](../docs/api.md) | 接口字段、状态码及服务端恢复约定 |
-| [架构与运行机制](../docs/architecture.md) | worker、数据库、产物与执行边界 |
-| [评测与验收](../docs/evaluation.md) | 实验与真实流程验收入口 |
+| [API 参考](../docs/api.md)                   | 接口字段、状态码及服务端恢复约定 |
+| [架构与运行机制](../docs/architecture.md)    | worker、数据库、产物与执行边界   |
+| [评测与验收](../docs/evaluation.md)          | 实验与真实流程验收入口           |

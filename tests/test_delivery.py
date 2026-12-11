@@ -48,12 +48,30 @@ def forbid_execution(monkeypatch):
 
 def git(repo, *args, input=None):
     env = {key: value for key, value in os.environ.items() if not key.upper().startswith("GIT_")}
-    env.update(GIT_CONFIG_NOSYSTEM="1", GIT_CONFIG_GLOBAL=os.devnull,
-               GIT_CONFIG_SYSTEM=os.devnull, GIT_OPTIONAL_LOCKS="0")
+    env.update(
+        GIT_CONFIG_NOSYSTEM="1",
+        GIT_CONFIG_GLOBAL=os.devnull,
+        GIT_CONFIG_SYSTEM=os.devnull,
+        GIT_OPTIONAL_LOCKS="0",
+    )
     return subprocess.run(
-        ["git", "-c", f"core.hooksPath={os.devnull}", "-c", "core.fsmonitor=false",
-         "-c", "commit.gpgSign=false", "-C", str(repo), *args],
-        input=input, capture_output=True, check=True, timeout=15, env=env,
+        [
+            "git",
+            "-c",
+            f"core.hooksPath={os.devnull}",
+            "-c",
+            "core.fsmonitor=false",
+            "-c",
+            "commit.gpgSign=false",
+            "-C",
+            str(repo),
+            *args,
+        ],
+        input=input,
+        capture_output=True,
+        check=True,
+        timeout=15,
+        env=env,
     ).stdout
 
 
@@ -63,7 +81,11 @@ def rev(repo, name="HEAD"):
 
 def files(root, *, include_git=False):
     return {
-        path.relative_to(root).as_posix(): (path.read_bytes(), path.stat().st_mode, path.stat().st_mtime_ns)
+        path.relative_to(root).as_posix(): (
+            path.read_bytes(),
+            path.stat().st_mode,
+            path.stat().st_mtime_ns,
+        )
         for path in root.rglob("*")
         if path.is_file() and (include_git or ".git" not in path.relative_to(root).parts)
     }
@@ -89,9 +111,13 @@ def branches(repo):
 def records(client, task):
     store = client.app.state.task_store
     with store._connection() as connection:
-        return [json.loads(row[0]) for row in connection.execute(
-            "SELECT record_json FROM task_deliveries WHERE task_id=?", (str(task.task_id),),
-        )]
+        return [
+            json.loads(row[0])
+            for row in connection.execute(
+                "SELECT record_json FROM task_deliveries WHERE task_id=?",
+                (str(task.task_id),),
+            )
+        ]
 
 
 def write_json(path, value):
@@ -121,7 +147,9 @@ def repository(tmp_path):
 
 @pytest.fixture
 def client(tmp_path):
-    with TestClient(create_app(tmp_path / "tasks.sqlite3", deliveries_root=tmp_path / "deliveries")) as value:
+    with TestClient(
+        create_app(tmp_path / "tasks.sqlite3", deliveries_root=tmp_path / "deliveries")
+    ) as value:
         yield value
 
 
@@ -138,10 +166,16 @@ def decide(client, candidate, decision="accepted"):
     task_id = candidate.task.task_id
     state = client.get(f"/tasks/{task_id}/review").json()
     assert state["can_accept"] is True, state
-    response = client.post(f"/tasks/{task_id}/reviews", json={
-        "request_id": str(uuid4()), "expected_revision": state["revision"],
-        "decision": decision, "evidence": state["evidence"], "comment": "reviewed offline",
-    })
+    response = client.post(
+        f"/tasks/{task_id}/reviews",
+        json={
+            "request_id": str(uuid4()),
+            "expected_revision": state["revision"],
+            "decision": decision,
+            "evidence": state["evidence"],
+            "comment": "reviewed offline",
+        },
+    )
     assert response.status_code == 201, response.text
     assert response.json()["current"]["status"] == decision
     return response.json()["review"]
@@ -160,20 +194,38 @@ def make_candidate(client, repository, tmp_path):
         else:
             (builder / "src/value.py").write_text("value = 2\n", encoding="utf-8")
             (builder / "obsolete.txt").unlink()
-            (builder / "src/new.py").write_text("#!/usr/bin/env python3\nprint('新增')\n", encoding="utf-8")
+            (builder / "src/new.py").write_text(
+                "#!/usr/bin/env python3\nprint('新增')\n", encoding="utf-8"
+            )
             (builder / "src/new.py").chmod(0o755)
             (builder / "src/blob.bin").write_bytes(b"\x00\xffcandidate\x00\x01")
             changed_paths = ["obsolete.txt", "src/blob.bin", "src/new.py", "src/value.py"]
         git(builder, "add", "-A")
         base = rev(repository)
-        patch = git(builder, "diff", "--cached", "--binary", "--full-index", "--no-ext-diff",
-                    "--no-textconv", "--no-renames", base, "--")
+        patch = git(
+            builder,
+            "diff",
+            "--cached",
+            "--binary",
+            "--full-index",
+            "--no-ext-diff",
+            "--no-textconv",
+            "--no-renames",
+            base,
+            "--",
+        )
         tree = git(builder, "write-tree").decode().strip()
         now = datetime.now(timezone.utc)
         queued = TaskRecord(
-            task_id=task_id, repo_path=str(repository), workdir=".", base_sha=base,
-            goal="交付已经人工审查的精确补丁", verification_command="python -m pytest -q",
-            status="queued", created_at=now, updated_at=now,
+            task_id=task_id,
+            repo_path=str(repository),
+            workdir=".",
+            base_sha=base,
+            goal="交付已经人工审查的精确补丁",
+            verification_command="python -m pytest -q",
+            status="queued",
+            created_at=now,
+            updated_at=now,
             execution=ExecutionConfig(image="offline-delivery-fixture", model="offline-fixture"),
             path_policy=None if legacy else PathPolicy(),
             source=source,
@@ -184,27 +236,44 @@ def make_candidate(client, repository, tmp_path):
         repair_task = claimed.to_repair_task()
         root = Path(claimed.artifacts_dir)
         root.mkdir(parents=True)
-        profile = dict(profile_id=repair_task.verification.id, command=repair_task.verification.command,
-                       base_sha=base)
+        profile = dict(
+            profile_id=repair_task.verification.id,
+            command=repair_task.verification.command,
+            base_sha=base,
+        )
         validation = ValidationResult(
-            **profile, status="passed", candidate_status="passed", exit_code=0,
-            output="fixture: candidate passed", patch_sha256=hashlib.sha256(patch).hexdigest(),
-            baseline=BaselineResult(**profile, status="failed", exit_code=1, output="fixture: baseline failed"),
+            **profile,
+            status="passed",
+            candidate_status="passed",
+            exit_code=0,
+            output="fixture: candidate passed",
+            patch_sha256=hashlib.sha256(patch).hexdigest(),
+            baseline=BaselineResult(
+                **profile, status="failed", exit_code=1, output="fixture: baseline failed"
+            ),
         )
         result = RepairResult(
-            task_id=str(task_id), execution_status="completed", validation_status="passed",
-            patch=patch.decode("utf-8"), validation=validation, artifacts_dir=root, stop_reason="finished",
+            task_id=str(task_id),
+            execution_status="completed",
+            validation_status="passed",
+            patch=patch.decode("utf-8"),
+            validation=validation,
+            artifacts_dir=root,
+            stop_reason="finished",
         )
         write_json(root / "task.json", repair_task.to_dict())
         write_json(root / "summary.json", result.to_dict())
         write_json(root / "validation.json", validation.to_dict())
         (root / "patch.diff").write_bytes(patch)
-        store.finish(task_id, status="completed", validation_status="passed", result=result.to_dict())
+        store.finish(
+            task_id, status="completed", validation_status="passed", result=result.to_dict()
+        )
         store.mark_clean(task_id)
         candidate = Candidate(store.get(task_id), repository, patch, tree, changed_paths)
         if decision is not None:
             decide(client, candidate, decision)
         return candidate
+
     return make
 
 
@@ -218,9 +287,11 @@ def delivery_body(client, candidate):
     state = client.get(f"/tasks/{candidate.task.task_id}/review").json()
     review = state["latest_review"]
     return {
-        "request_id": str(uuid4()), "review_id": review["review_id"] if review else str(uuid4()),
+        "request_id": str(uuid4()),
+        "review_id": review["review_id"] if review else str(uuid4()),
         "review_revision": review["revision"] if review else 1,
-        "evidence": state["evidence"], "target_head": candidate.task.base_sha,
+        "evidence": state["evidence"],
+        "target_head": candidate.task.base_sha,
     }
 
 
@@ -236,7 +307,9 @@ def dirty_source(repo):
     git(repo, "add", "src/value.py", "staged.txt")
     (repo / "src/value.py").write_text("value = 'unstaged user edit'\n", encoding="utf-8")
     (repo / "notes.txt").write_text("dirty notes\n", encoding="utf-8")
-    (repo / "src/new.py").write_text("untracked collision with delivered addition\n", encoding="utf-8")
+    (repo / "src/new.py").write_text(
+        "untracked collision with delivered addition\n", encoding="utf-8"
+    )
     (repo / "scratch.txt").write_bytes(b"untracked\x00data")
 
 
@@ -246,20 +319,30 @@ def assert_completed(client, candidate, response):
     assert record["error"] == ""
     assert record["tree_sha"] == candidate.tree
     assert rev(candidate.repo, f"{record['commit_sha']}^{{tree}}") == candidate.tree
-    assert git(candidate.repo, "show", "-s", "--format=%P", record["commit_sha"]).decode().strip() == candidate.task.base_sha
+    assert (
+        git(candidate.repo, "show", "-s", "--format=%P", record["commit_sha"]).decode().strip()
+        == candidate.task.base_sha
+    )
     assert rev(candidate.repo, f"refs/heads/{record['branch']}") == record["commit_sha"]
     worktree = Path(record["worktree_path"])
     assert rev(worktree) == record["commit_sha"]
-    assert git(worktree, "symbolic-ref", "HEAD").decode().strip() == f"refs/heads/{record['branch']}"
+    assert (
+        git(worktree, "symbolic-ref", "HEAD").decode().strip() == f"refs/heads/{record['branch']}"
+    )
     assert git(worktree, "rev-parse", "--path-format=absolute", "--git-common-dir") == git(
-        candidate.repo, "rev-parse", "--path-format=absolute", "--git-common-dir",
+        candidate.repo,
+        "rev-parse",
+        "--path-format=absolute",
+        "--git-common-dir",
     )
     assert git(worktree, "status", "--porcelain=v1", "--untracked-files=all") == b""
     assert len(records(client, candidate.task)) == 1
     return record
 
 
-def test_get_delivery_plans_exact_paths_without_writing_repo_or_artifacts(client, make_candidate, tmp_path):
+def test_get_delivery_plans_exact_paths_without_writing_repo_or_artifacts(
+    client, make_candidate, tmp_path
+):
     candidate = make_candidate()
     dirty_source(candidate.repo)
     repo_before = files(candidate.repo, include_git=True)
@@ -272,7 +355,9 @@ def test_get_delivery_plans_exact_paths_without_writing_repo_or_artifacts(client
     assert state["changed_paths"] == candidate.changed_paths
     assert state["target_head"] == candidate.task.base_sha
     assert state["branch"] == f"patchloop/{candidate.task.task_id}/r1"
-    assert Path(state["worktree_path"]) == tmp_path / "deliveries" / str(candidate.task.task_id) / "r1"
+    assert (
+        Path(state["worktree_path"]) == tmp_path / "deliveries" / str(candidate.task.task_id) / "r1"
+    )
     assert state["delivery"] is None and state["delivery_intact"] is None
     assert state["policy"] == PathPolicy().model_dump()
     assert files(candidate.repo, include_git=True) == repo_before
@@ -281,7 +366,9 @@ def test_get_delivery_plans_exact_paths_without_writing_repo_or_artifacts(client
     assert not (tmp_path / "deliveries").exists()
 
 
-def test_delivery_publishes_exact_patch_and_keeps_original_dirty_index_head_and_evidence(client, make_candidate):
+def test_delivery_publishes_exact_patch_and_keeps_original_dirty_index_head_and_evidence(
+    client, make_candidate
+):
     candidate = make_candidate()
     dirty_source(candidate.repo)
     before = source_snapshot(candidate.repo)
@@ -299,8 +386,21 @@ def test_delivery_publishes_exact_patch_and_keeps_original_dirty_index_head_and_
     assert record["review_revision"] == body["review_revision"]
     assert record["evidence"] == body["evidence"]
     assert record["target_head"] == candidate.task.base_sha
-    assert git(candidate.repo, "diff", "--binary", "--full-index", "--no-ext-diff", "--no-textconv",
-               "--no-renames", candidate.task.base_sha, record["commit_sha"], "--") == candidate.patch
+    assert (
+        git(
+            candidate.repo,
+            "diff",
+            "--binary",
+            "--full-index",
+            "--no-ext-diff",
+            "--no-textconv",
+            "--no-renames",
+            candidate.task.base_sha,
+            record["commit_sha"],
+            "--",
+        )
+        == candidate.patch
+    )
     worktree = Path(record["worktree_path"])
     assert (worktree / "src/value.py").read_bytes() == b"value = 2\n"
     assert (worktree / "src/blob.bin").read_bytes() == b"\x00\xffcandidate\x00\x01"
@@ -323,7 +423,9 @@ def test_delivery_publishes_exact_patch_and_keeps_original_dirty_index_head_and_
 
 
 @pytest.mark.parametrize("new_request_id", [False, True], ids=["same-request", "same-review"])
-def test_replay_after_restart_does_not_create_another_commit_branch_or_record(client, make_candidate, tmp_path, new_request_id):
+def test_replay_after_restart_does_not_create_another_commit_branch_or_record(
+    client, make_candidate, tmp_path, new_request_id
+):
     candidate = make_candidate()
     body = delivery_body(client, candidate)
     original = post_delivery(client, candidate, body)
@@ -333,7 +435,9 @@ def test_replay_after_restart_does_not_create_another_commit_branch_or_record(cl
     if new_request_id:
         body = {**body, "request_id": str(uuid4())}
 
-    with TestClient(create_app(client.app.state.task_store.path, deliveries_root=tmp_path / "deliveries")) as restarted:
+    with TestClient(
+        create_app(client.app.state.task_store.path, deliveries_root=tmp_path / "deliveries")
+    ) as restarted:
         replay = post_delivery(restarted, candidate, body, expected=200)
         assert replay == {"delivery": record, "replayed": True}
         assert records(restarted, candidate.task) == [record]
@@ -360,7 +464,9 @@ def test_reused_request_cannot_change_target_review_or_evidence(client, make_can
 
 
 @pytest.mark.parametrize("review_status", ["pending", "rejected", "stale"])
-def test_unaccepted_or_stale_review_never_creates_output(client, make_candidate, tmp_path, review_status):
+def test_unaccepted_or_stale_review_never_creates_output(
+    client, make_candidate, tmp_path, review_status
+):
     candidate = make_candidate(decision=None if review_status == "pending" else "accepted")
     body = delivery_body(client, candidate)
     if review_status == "rejected":
@@ -397,7 +503,9 @@ def test_moved_source_head_refuses_delivery_without_retargeting(client, make_can
     assert not (tmp_path / "deliveries").exists()
 
 
-def test_new_delivery_request_must_match_approved_review_evidence_and_base(client, make_candidate, tmp_path):
+def test_new_delivery_request_must_match_approved_review_evidence_and_base(
+    client, make_candidate, tmp_path
+):
     candidate = make_candidate()
     body = delivery_body(client, candidate)
     before = files(candidate.repo, include_git=True)
@@ -407,14 +515,18 @@ def test_new_delivery_request_must_match_approved_review_evidence_and_base(clien
         {"review_revision": body["review_revision"] + 1},
         {"evidence": {**body["evidence"], "validation_sha256": "0" * 64}},
     ):
-        post_delivery(client, candidate, {**body, "request_id": str(uuid4()), **changes}, expected=409)
+        post_delivery(
+            client, candidate, {**body, "request_id": str(uuid4()), **changes}, expected=409
+        )
         assert records(client, candidate.task) == []
         assert not (tmp_path / "deliveries").exists()
         assert files(candidate.repo, include_git=True) == before
 
 
 @pytest.mark.parametrize("legacy", [False, True], ids=["default-policy", "legacy-fallback"])
-def test_delivery_blocks_test_changes_even_with_accepted_review(client, make_candidate, tmp_path, legacy):
+def test_delivery_blocks_test_changes_even_with_accepted_review(
+    client, make_candidate, tmp_path, legacy
+):
     candidate = make_candidate(protected=True, legacy=legacy)
     body = delivery_body(client, candidate)
     before = files(candidate.repo, include_git=True)
@@ -431,7 +543,9 @@ def test_delivery_blocks_test_changes_even_with_accepted_review(client, make_can
 
 
 @pytest.mark.parametrize("conflict", ["branch", "directory"])
-def test_preexisting_destination_is_never_adopted_or_overwritten(client, make_candidate, tmp_path, conflict):
+def test_preexisting_destination_is_never_adopted_or_overwritten(
+    client, make_candidate, tmp_path, conflict
+):
     candidate = make_candidate()
     body = delivery_body(client, candidate)
     plan = delivery_state(client, candidate)
@@ -453,7 +567,9 @@ def test_preexisting_destination_is_never_adopted_or_overwritten(client, make_ca
     assert records(client, candidate.task) == []
 
 
-def test_foreign_worktree_appearing_during_preparation_is_retained_unchanged(client, make_candidate, tmp_path, monkeypatch):
+def test_foreign_worktree_appearing_during_preparation_is_retained_unchanged(
+    client, make_candidate, tmp_path, monkeypatch
+):
     candidate = make_candidate()
     body = delivery_body(client, candidate)
     plan = delivery_state(client, candidate)
@@ -485,14 +601,19 @@ def test_foreign_worktree_appearing_during_preparation_is_retained_unchanged(cli
     assert branches(candidate.repo) == before_branches
     assert files(foreign, include_git=True) == collision["foreign"]
     assert files(destination, include_git=True) == collision["worktree"]
-    assert post_delivery(client, candidate, body, expected=200) == {"delivery": record, "replayed": True}
+    assert post_delivery(client, candidate, body, expected=200) == {
+        "delivery": record,
+        "replayed": True,
+    }
     assert records(client, candidate.task) == [record]
     assert files(foreign, include_git=True) == collision["foreign"]
     assert files(destination, include_git=True) == collision["worktree"]
 
 
 @pytest.mark.parametrize("change", ["rejected", "evidence"])
-def test_final_publish_rechecks_approval_and_retains_failed_worktree(client, make_candidate, monkeypatch, change):
+def test_final_publish_rechecks_approval_and_retains_failed_worktree(
+    client, make_candidate, monkeypatch, change
+):
     candidate = make_candidate()
     body = delivery_body(client, candidate)
     original_git = delivery_module.git
@@ -509,10 +630,15 @@ def test_final_publish_rechecks_approval_and_retains_failed_worktree(client, mak
             assert Path(preparing[0]["worktree_path"]).is_dir()
             if change == "rejected":
                 current = store.get_review(candidate.task.task_id)
-                store.submit_review(candidate.task.task_id, ReviewSubmission(
-                    request_id=uuid4(), expected_revision=current.revision,
-                    decision="rejected", evidence=current.evidence,
-                ))
+                store.submit_review(
+                    candidate.task.task_id,
+                    ReviewSubmission(
+                        request_id=uuid4(),
+                        expected_revision=current.revision,
+                        decision="rejected",
+                        evidence=current.evidence,
+                    ),
+                )
             else:
                 path = Path(candidate.task.artifacts_dir) / "validation.json"
                 path.write_bytes(path.read_bytes() + b"\n")
@@ -544,7 +670,9 @@ def test_final_publish_rechecks_approval_and_retains_failed_worktree(client, mak
     assert branches(candidate.repo) == before_branches
 
 
-def test_concurrent_services_publish_only_one_record_and_branch(client, make_candidate, tmp_path, monkeypatch):
+def test_concurrent_services_publish_only_one_record_and_branch(
+    client, make_candidate, tmp_path, monkeypatch
+):
     candidate = make_candidate()
     first_body = delivery_body(client, candidate)
     second_body = {**first_body, "request_id": str(uuid4())}
@@ -559,7 +687,9 @@ def test_concurrent_services_publish_only_one_record_and_branch(client, make_can
         return result
 
     monkeypatch.setattr(delivery_module, "git", pause_after_checkout)
-    with TestClient(create_app(client.app.state.task_store.path, deliveries_root=tmp_path / "deliveries")) as other:
+    with TestClient(
+        create_app(client.app.state.task_store.path, deliveries_root=tmp_path / "deliveries")
+    ) as other:
         with ThreadPoolExecutor(max_workers=1) as pool:
             pending = pool.submit(post_delivery, client, candidate, first_body)
             try:
@@ -571,12 +701,17 @@ def test_concurrent_services_publish_only_one_record_and_branch(client, make_can
                 release.set()
             first = pending.result(timeout=15)
         record = assert_completed(client, candidate, first)
-        assert post_delivery(other, candidate, second_body, expected=200) == {"delivery": record, "replayed": True}
+        assert post_delivery(other, candidate, second_body, expected=200) == {
+            "delivery": record,
+            "replayed": True,
+        }
 
-    assert branches(candidate.repo) == sorted([
-        f"refs/heads/main {candidate.task.base_sha}".encode(),
-        f"refs/heads/{record['branch']} {record['commit_sha']}".encode(),
-    ])
+    assert branches(candidate.repo) == sorted(
+        [
+            f"refs/heads/main {candidate.task.base_sha}".encode(),
+            f"refs/heads/{record['branch']} {record['commit_sha']}".encode(),
+        ]
+    )
     assert records(client, candidate.task) == [record]
     assert git(candidate.repo, "worktree", "list", "--porcelain").count(b"worktree ") == 2
 
@@ -594,8 +729,12 @@ def test_delivery_respects_database_lock_held_by_another_process(client, make_ca
         "    print('locked', flush=True)\n"
         "    sys.stdin.read(1)\n"
     )
-    process = subprocess.Popen([sys.executable, "-c", script, str(lock_path)],
-                               stdin=subprocess.PIPE, stdout=subprocess.PIPE, stderr=subprocess.PIPE)
+    process = subprocess.Popen(
+        [sys.executable, "-c", script, str(lock_path)],
+        stdin=subprocess.PIPE,
+        stdout=subprocess.PIPE,
+        stderr=subprocess.PIPE,
+    )
     try:
         assert select.select([process.stdout], [], [], 10)[0], "child did not acquire delivery lock"
         assert process.stdout.readline() == b"locked\n"
@@ -614,7 +753,9 @@ def test_delivery_respects_database_lock_held_by_another_process(client, make_ca
     assert_completed(client, candidate, post_delivery(client, candidate, body))
 
 
-def test_preparing_record_recovers_already_published_commit_after_crash(client, make_candidate, tmp_path, monkeypatch):
+def test_preparing_record_recovers_already_published_commit_after_crash(
+    client, make_candidate, tmp_path, monkeypatch
+):
     candidate = make_candidate()
     body = delivery_body(client, candidate)
     original_git = delivery_module.git
@@ -632,8 +773,10 @@ def test_preparing_record_recovers_already_published_commit_after_crash(client, 
     with monkeypatch.context() as fault:
         fault.setattr(delivery_module, "git", crash_after_ref_publication)
         with pytest.raises(SimulatedCrash):
-            client.app.state.delivery_service.deliver(candidate.task.task_id, DeliverySubmission.model_validate(body))
-    preparing, = records(client, candidate.task)
+            client.app.state.delivery_service.deliver(
+                candidate.task.task_id, DeliverySubmission.model_validate(body)
+            )
+    (preparing,) = records(client, candidate.task)
     assert preparing["status"] == "preparing" and preparing["commit_sha"]
     assert rev(candidate.repo, f"refs/heads/{preparing['branch']}") == preparing["commit_sha"]
     worktree = Path(preparing["worktree_path"])
@@ -646,7 +789,9 @@ def test_preparing_record_recovers_already_published_commit_after_crash(client, 
         pytest.fail("recovery must not prepare a second commit or worktree")
 
     monkeypatch.setattr(delivery_module.DeliveryService, "_prepare_and_publish", must_recover)
-    with TestClient(create_app(client.app.state.task_store.path, deliveries_root=tmp_path / "deliveries")) as restarted:
+    with TestClient(
+        create_app(client.app.state.task_store.path, deliveries_root=tmp_path / "deliveries")
+    ) as restarted:
         response = post_delivery(restarted, candidate, body, expected=200)
         assert response["replayed"] is True
         record = assert_completed(restarted, candidate, response)
@@ -655,18 +800,30 @@ def test_preparing_record_recovers_already_published_commit_after_crash(client, 
         assert record["created_at"] == preparing["created_at"]
         assert delivery_state(restarted, candidate)["delivery_intact"] is True
     assert branches(candidate.repo) == before_branches
-    assert git(candidate.repo, "worktree", "list", "--porcelain").count(b"worktree ") == before_worktrees == 2
+    assert (
+        git(candidate.repo, "worktree", "list", "--porcelain").count(b"worktree ")
+        == before_worktrees
+        == 2
+    )
     assert source_snapshot(candidate.repo) == source_before
 
 
 @pytest.mark.parametrize("change", ["branch", "dirty-worktree", "detached-worktree"])
-def test_modified_completed_output_reports_not_intact_and_replay_never_resets(client, make_candidate, change):
+def test_modified_completed_output_reports_not_intact_and_replay_never_resets(
+    client, make_candidate, change
+):
     candidate = make_candidate()
     body = delivery_body(client, candidate)
     record = assert_completed(client, candidate, post_delivery(client, candidate, body))
     worktree = Path(record["worktree_path"])
     if change == "branch":
-        git(candidate.repo, "update-ref", f"refs/heads/{record['branch']}", candidate.task.base_sha, record["commit_sha"])
+        git(
+            candidate.repo,
+            "update-ref",
+            f"refs/heads/{record['branch']}",
+            candidate.task.base_sha,
+            record["commit_sha"],
+        )
     elif change == "dirty-worktree":
         (worktree / "src/value.py").write_text("user edits after delivery\n", encoding="utf-8")
         (worktree / "keep.txt").write_text("untracked notes\n", encoding="utf-8")
@@ -687,16 +844,27 @@ def test_modified_completed_output_reports_not_intact_and_replay_never_resets(cl
     assert records(client, candidate.task) == [record]
 
 
-def test_delivery_never_executes_repository_hooks_filters_or_fsmonitor(client, make_candidate, tmp_path):
+def test_delivery_never_executes_repository_hooks_filters_or_fsmonitor(
+    client, make_candidate, tmp_path
+):
     candidate = make_candidate()
     body = delivery_body(client, candidate)
     marker = tmp_path / "must-not-run"
     executable = tmp_path / "repository-command"
-    executable.write_text(f"#!/bin/sh\nprintf invoked >> {shlex.quote(str(marker))}\nexit 97\n", encoding="utf-8")
+    executable.write_text(
+        f"#!/bin/sh\nprintf invoked >> {shlex.quote(str(marker))}\nexit 97\n", encoding="utf-8"
+    )
     executable.chmod(0o755)
     hooks = tmp_path / "hooks"
     hooks.mkdir()
-    for name in ("pre-commit", "prepare-commit-msg", "commit-msg", "post-commit", "post-checkout", "reference-transaction"):
+    for name in (
+        "pre-commit",
+        "prepare-commit-msg",
+        "commit-msg",
+        "post-commit",
+        "post-checkout",
+        "reference-transaction",
+    ):
         shutil.copy2(executable, hooks / name)
     git(candidate.repo, "config", "core.hooksPath", str(hooks))
     git(candidate.repo, "config", "core.fsmonitor", str(executable))
@@ -736,13 +904,33 @@ def submodules(repository, tmp_path):
     nested_path = "nested\tmodule"
     outer_origin = tmp_path / "outer-origin"
     shutil.copytree(origin, outer_origin)
-    git(outer_origin, "-c", "protocol.file.allow=always", "submodule", "add",
-        "--name", "nested", str(origin), nested_path)
+    git(
+        outer_origin,
+        "-c",
+        "protocol.file.allow=always",
+        "submodule",
+        "add",
+        "--name",
+        "nested",
+        str(origin),
+        nested_path,
+    )
     git(outer_origin, "commit", "-qam", "nested module")
-    for name, path, remote in (("outer", outer_path, outer_origin),
-                               ("uninitialized", "modules/uninitialized", origin)):
-        git(repository, "-c", "protocol.file.allow=always", "submodule", "add",
-            "--name", name, str(remote), path)
+    for name, path, remote in (
+        ("outer", outer_path, outer_origin),
+        ("uninitialized", "modules/uninitialized", origin),
+    ):
+        git(
+            repository,
+            "-c",
+            "protocol.file.allow=always",
+            "submodule",
+            "add",
+            "--name",
+            name,
+            str(remote),
+            path,
+        )
     outer = repository / outer_path
     git(outer, "-c", "protocol.file.allow=always", "submodule", "update", "--init", "--recursive")
     git(repository, "add", ".")
@@ -761,8 +949,13 @@ def arm_submodule_filter(module, tmp_path):
         git(module, "config", f"filter.module_only.{operation}", shlex.quote(str(executable)))
     git(module, "config", "filter.module_only.required", "true")
     git(module, "config", "core.fsmonitor", str(executable))
-    attributes = Path(os.fsdecode(git(module, "rev-parse", "--path-format=absolute",
-                                     "--git-path", "info/attributes").removesuffix(b"\n")))
+    attributes = Path(
+        os.fsdecode(
+            git(
+                module, "rev-parse", "--path-format=absolute", "--git-path", "info/attributes"
+            ).removesuffix(b"\n")
+        )
+    )
     attributes.parent.mkdir(exist_ok=True)
     attributes.write_text("payload.txt filter=module_only\n", encoding="utf-8")
     payload = module / "payload.txt"
@@ -775,7 +968,11 @@ def arm_submodule_filter(module, tmp_path):
 
 @pytest.mark.parametrize("nested", [False, True])
 def test_delivery_detects_dirty_submodules_without_filters_or_source_writes(
-    client, make_candidate, submodules, tmp_path, nested,
+    client,
+    make_candidate,
+    submodules,
+    tmp_path,
+    nested,
 ):
     candidate = make_candidate()
     before = files(candidate.repo, include_git=True)
@@ -788,8 +985,17 @@ def test_delivery_detects_dirty_submodules_without_filters_or_source_writes(
     marker = arm_submodule_filter(module, tmp_path)
     before = files(candidate.repo, include_git=True)
     # This root status must not visit even a nested module's working files.
-    assert delivery_module.git(candidate.repo, "status", "--porcelain=v1", "-z",
-                               "--ignore-submodules=dirty", "--untracked-files=all").stdout == b""
+    assert (
+        delivery_module.git(
+            candidate.repo,
+            "status",
+            "--porcelain=v1",
+            "-z",
+            "--ignore-submodules=dirty",
+            "--untracked-files=all",
+        ).stdout
+        == b""
+    )
     assert not marker.exists()
     state = delivery_state(client, candidate)
     assert not marker.exists(), "GET delivery ran a submodule's clean filter"
@@ -806,12 +1012,19 @@ def test_delivery_detects_dirty_submodules_without_filters_or_source_writes(
 
 
 def test_delivery_integrity_checks_initialized_nested_submodules_safely(
-    client, make_candidate, submodules, tmp_path,
+    client,
+    make_candidate,
+    submodules,
+    tmp_path,
 ):
     candidate = make_candidate()
-    record = assert_completed(client, candidate, post_delivery(client, candidate, delivery_body(client, candidate)))
+    record = assert_completed(
+        client, candidate, post_delivery(client, candidate, delivery_body(client, candidate))
+    )
     worktree = Path(record["worktree_path"])
-    git(worktree, "-c", "protocol.file.allow=always", "submodule", "update", "--init", "--recursive")
+    git(
+        worktree, "-c", "protocol.file.allow=always", "submodule", "update", "--init", "--recursive"
+    )
     assert delivery_state(client, candidate)["delivery_intact"] is True
     marker = arm_submodule_filter(worktree / submodules[1], tmp_path)
     source_before = files(candidate.repo, include_git=True)
@@ -826,7 +1039,11 @@ def test_delivery_integrity_checks_initialized_nested_submodules_safely(
 
 
 def test_delivery_final_check_rejects_dirty_nested_submodule_without_running_filter(
-    client, make_candidate, submodules, tmp_path, monkeypatch,
+    client,
+    make_candidate,
+    submodules,
+    tmp_path,
+    monkeypatch,
 ):
     candidate = make_candidate()
     original_git = delivery_module.git
@@ -836,7 +1053,15 @@ def test_delivery_final_check_rejects_dirty_nested_submodule_without_running_fil
     def initialize_dirty_module(repo, *args, **kwargs):
         result = original_git(repo, *args, **kwargs)
         if args[:2] == ("read-tree", "--reset"):
-            git(repo, "-c", "protocol.file.allow=always", "submodule", "update", "--init", "--recursive")
+            git(
+                repo,
+                "-c",
+                "protocol.file.allow=always",
+                "submodule",
+                "update",
+                "--init",
+                "--recursive",
+            )
             observed["marker"] = arm_submodule_filter(repo / submodules[1], tmp_path)
             observed["source"] = files(candidate.repo, include_git=True)
             observed["output"] = files(repo, include_git=True)
@@ -868,9 +1093,12 @@ def test_client_cannot_override_server_managed_delivery_paths(client, make_candi
     assert files(candidate.repo, include_git=True) == before
 
 
-def test_task_api_defaults_and_normalizes_policy_persisted_across_restart(client, repository, tmp_path):
+def test_task_api_defaults_and_normalizes_policy_persisted_across_restart(
+    client, repository, tmp_path
+):
     payload = {
-        "repo_path": str(repository), "goal": "freeze the task path policy",
+        "repo_path": str(repository),
+        "goal": "freeze the task path policy",
         "verification_command": "python -m pytest -q",
         "execution": {"image": "offline-delivery-fixture", "model": "offline-fixture"},
     }
@@ -881,12 +1109,16 @@ def test_task_api_defaults_and_normalizes_policy_persisted_across_restart(client
     assert "tests/**" in default["path_policy"]["protected_paths"]
     assert "**/tests/**" in default["path_policy"]["protected_paths"]
 
-    explicit_response = client.post("/tasks", json={
-        **payload, "path_policy": {
-            "allowed_paths": ["src/", "src/**", "docs/", "src/"],
-            "protected_paths": ["tests/", "tests/**", "**/tests/", "tests/"],
+    explicit_response = client.post(
+        "/tasks",
+        json={
+            **payload,
+            "path_policy": {
+                "allowed_paths": ["src/", "src/**", "docs/", "src/"],
+                "protected_paths": ["tests/", "tests/**", "**/tests/", "tests/"],
+            },
         },
-    })
+    )
     assert explicit_response.status_code == 201, explicit_response.text
     explicit = explicit_response.json()
     assert explicit["path_policy"] == {
@@ -905,7 +1137,8 @@ def test_task_api_defaults_and_normalizes_policy_persisted_across_restart(client
         repair_tasks[submitted["task_id"]] = repair_task
         with store._connection() as connection:
             row = connection.execute(
-                "SELECT path_policy_json FROM tasks WHERE task_id=?", (submitted["task_id"],),
+                "SELECT path_policy_json FROM tasks WHERE task_id=?",
+                (submitted["task_id"],),
             ).fetchone()
             assert json.loads(row["path_policy_json"]) == submitted["path_policy"]
 
@@ -918,7 +1151,9 @@ def test_task_api_defaults_and_normalizes_policy_persisted_across_restart(client
             assert task.to_repair_task() == repair_tasks[submitted["task_id"]]
 
 
-def test_v5_accepted_review_migrates_without_changing_historical_evidence_or_old_columns(client, make_candidate, tmp_path):
+def test_v5_accepted_review_migrates_without_changing_historical_evidence_or_old_columns(
+    client, make_candidate, tmp_path
+):
     candidate = make_candidate(legacy=True)
     task = candidate.task
     store = client.app.state.task_store
@@ -933,15 +1168,24 @@ def test_v5_accepted_review_migrates_without_changing_historical_evidence_or_old
     assert historical_record.pop("path_policy") is None
     assert historical_record.pop("source") is None
     historical_bytes = json.dumps(
-        historical_record, sort_keys=True, ensure_ascii=False, allow_nan=False, separators=(",", ":"),
+        historical_record,
+        sort_keys=True,
+        ensure_ascii=False,
+        allow_nan=False,
+        separators=(",", ":"),
     ).encode("utf-8")
     historical_evidence = {
         "base_sha": task.base_sha,
         "record_sha256": hashlib.sha256(historical_bytes).hexdigest(),
-        **{field: hashlib.sha256((artifacts / name).read_bytes()).hexdigest() for name, field in (
-            ("patch.diff", "patch_sha256"), ("task.json", "task_sha256"),
-            ("summary.json", "summary_sha256"), ("validation.json", "validation_sha256"),
-        )},
+        **{
+            field: hashlib.sha256((artifacts / name).read_bytes()).hexdigest()
+            for name, field in (
+                ("patch.diff", "patch_sha256"),
+                ("task.json", "task_sha256"),
+                ("summary.json", "summary_sha256"),
+                ("validation.json", "validation_sha256"),
+            )
+        },
     }
     assert review_before["status"] == "accepted"
     assert review_before["evidence"] == historical_evidence
@@ -956,23 +1200,33 @@ def test_v5_accepted_review_migrates_without_changing_historical_evidence_or_old
         old_columns = [row["name"] for row in connection.execute("PRAGMA table_info(tasks)")]
         assert "path_policy_json" not in old_columns
         assert connection.execute("PRAGMA user_version").fetchone()[0] == 5
-        old_tasks = [dict(row) for row in connection.execute("SELECT * FROM tasks ORDER BY task_id")]
-        old_reviews = [dict(row) for row in connection.execute("SELECT * FROM task_reviews ORDER BY review_id")]
+        old_tasks = [
+            dict(row) for row in connection.execute("SELECT * FROM tasks ORDER BY task_id")
+        ]
+        old_reviews = [
+            dict(row) for row in connection.execute("SELECT * FROM task_reviews ORDER BY review_id")
+        ]
 
     with TestClient(create_app(store.path, deliveries_root=tmp_path / "deliveries")) as restarted:
         migrated_store = restarted.app.state.task_store
         with migrated_store._connection() as connection:
             assert connection.execute("PRAGMA user_version").fetchone()[0] == 10
             assert [row["name"] for row in connection.execute("PRAGMA table_info(tasks)")] == [
-                *old_columns, "path_policy_json",
+                *old_columns,
+                "path_policy_json",
             ]
-            migrated_tasks = [dict(row) for row in connection.execute("SELECT * FROM tasks ORDER BY task_id")]
+            migrated_tasks = [
+                dict(row) for row in connection.execute("SELECT * FROM tasks ORDER BY task_id")
+            ]
             for row in migrated_tasks:
                 assert row.pop("path_policy_json") is None
             assert migrated_tasks == old_tasks
-            assert [dict(row) for row in connection.execute(
-                "SELECT * FROM task_reviews ORDER BY review_id",
-            )] == old_reviews
+            assert [
+                dict(row)
+                for row in connection.execute(
+                    "SELECT * FROM task_reviews ORDER BY review_id",
+                )
+            ] == old_reviews
             assert connection.execute("SELECT count(*) FROM task_deliveries").fetchone()[0] == 0
 
         response = restarted.get(f"/tasks/{task.task_id}/review")
@@ -995,7 +1249,9 @@ def test_v5_accepted_review_migrates_without_changing_historical_evidence_or_old
     assert files(candidate.repo, include_git=True) == repo_before
 
 
-def test_dangling_symbolic_delivery_ref_reserves_branch_without_creating_its_target(client, make_candidate, tmp_path):
+def test_dangling_symbolic_delivery_ref_reserves_branch_without_creating_its_target(
+    client, make_candidate, tmp_path
+):
     candidate = make_candidate()
     body = delivery_body(client, candidate)
     plan = delivery_state(client, candidate)
@@ -1016,7 +1272,9 @@ def test_dangling_symbolic_delivery_ref_reserves_branch_without_creating_its_tar
     assert not (tmp_path / "deliveries").exists()
 
 
-def test_dangling_symbolic_ref_inserted_at_publish_is_not_overwritten_or_dereferenced(client, make_candidate, monkeypatch):
+def test_dangling_symbolic_ref_inserted_at_publish_is_not_overwritten_or_dereferenced(
+    client, make_candidate, monkeypatch
+):
     candidate = make_candidate()
     body = delivery_body(client, candidate)
     plan = delivery_state(client, candidate)
@@ -1029,9 +1287,12 @@ def test_dangling_symbolic_ref_inserted_at_publish_is_not_overwritten_or_derefer
 
     def insert_ref_before_publication(repo, *args, **kwargs):
         if args[0] == "update-ref" and delivery_ref in args[1:]:
-            preparing, = records(client, candidate.task)
+            (preparing,) = records(client, candidate.task)
             assert preparing["status"] == "preparing" and preparing["commit_sha"]
-            assert git(Path(preparing["worktree_path"]), "write-tree").decode().strip() == candidate.tree
+            assert (
+                git(Path(preparing["worktree_path"]), "write-tree").decode().strip()
+                == candidate.tree
+            )
             git(candidate.repo, "symbolic-ref", delivery_ref, reserved_ref)
             reserved_state.update(files(candidate.repo / ".git/refs", include_git=True))
             attempted.append(args)
@@ -1054,7 +1315,9 @@ def test_dangling_symbolic_ref_inserted_at_publish_is_not_overwritten_or_derefer
     assert records(client, candidate.task) == [record]
 
 
-def test_retry_fills_only_owned_empty_worktree_after_add_crash_and_preserves_user_files(client, make_candidate, tmp_path, monkeypatch):
+def test_retry_fills_only_owned_empty_worktree_after_add_crash_and_preserves_user_files(
+    client, make_candidate, tmp_path, monkeypatch
+):
     original_git = delivery_module.git
     for add_user_file in (False, True):
         candidate = make_candidate()
@@ -1072,18 +1335,29 @@ def test_retry_fills_only_owned_empty_worktree_after_add_crash_and_preserves_use
         with monkeypatch.context() as fault:
             fault.setattr(delivery_module, "git", crash_after_worktree_add)
             with pytest.raises(SystemExit, match="before read-tree"):
-                client.app.state.delivery_service.deliver(candidate.task.task_id, DeliverySubmission.model_validate(body))
+                client.app.state.delivery_service.deliver(
+                    candidate.task.task_id, DeliverySubmission.model_validate(body)
+                )
 
-        preparing, = records(client, candidate.task)
+        (preparing,) = records(client, candidate.task)
         assert preparing["status"] == "preparing"
         assert preparing["tree_sha"] == candidate.tree and preparing["commit_sha"]
         worktree = Path(preparing["worktree_path"])
         assert {entry.name for entry in worktree.iterdir()} == {".git"}
         assert rev(worktree) == preparing["commit_sha"]
         assert git(worktree, "rev-parse", "--path-format=absolute", "--git-common-dir") == git(
-            candidate.repo, "rev-parse", "--path-format=absolute", "--git-common-dir",
+            candidate.repo,
+            "rev-parse",
+            "--path-format=absolute",
+            "--git-common-dir",
         )
-        index = Path(os.fsdecode(git(worktree, "rev-parse", "--path-format=absolute", "--git-path", "index").removesuffix(b"\n")))
+        index = Path(
+            os.fsdecode(
+                git(
+                    worktree, "rev-parse", "--path-format=absolute", "--git-path", "index"
+                ).removesuffix(b"\n")
+            )
+        )
         assert not index.exists()
         if add_user_file:
             (worktree / "src").mkdir()
@@ -1100,7 +1374,11 @@ def test_retry_fills_only_owned_empty_worktree_after_add_crash_and_preserves_use
 
         with monkeypatch.context() as observer:
             observer.setattr(delivery_module, "git", observe_resumed_checkout)
-            with TestClient(create_app(client.app.state.task_store.path, deliveries_root=tmp_path / "deliveries")) as restarted:
+            with TestClient(
+                create_app(
+                    client.app.state.task_store.path, deliveries_root=tmp_path / "deliveries"
+                )
+            ) as restarted:
                 response = post_delivery(restarted, candidate, body)
                 record = response["delivery"]
                 if add_user_file:
@@ -1121,11 +1399,16 @@ def test_retry_fills_only_owned_empty_worktree_after_add_crash_and_preserves_use
                 assert record["created_at"] == preparing["created_at"]
                 assert records(restarted, candidate.task) == [record]
 
-        assert git(candidate.repo, "worktree", "list", "--porcelain").count(b"worktree ") == worktree_count + 1
+        assert (
+            git(candidate.repo, "worktree", "list", "--porcelain").count(b"worktree ")
+            == worktree_count + 1
+        )
         assert source_snapshot(candidate.repo) == source_before
 
 
-def test_preparing_delivery_rejects_changed_root_until_original_root_is_restored(client, make_candidate, tmp_path, monkeypatch):
+def test_preparing_delivery_rejects_changed_root_until_original_root_is_restored(
+    client, make_candidate, tmp_path, monkeypatch
+):
     candidate = make_candidate()
     body = delivery_body(client, candidate)
     original_git = delivery_module.git
@@ -1139,9 +1422,11 @@ def test_preparing_delivery_rejects_changed_root_until_original_root_is_restored
     with monkeypatch.context() as fault:
         fault.setattr(delivery_module, "git", crash_before_worktree_add)
         with pytest.raises(SystemExit, match="before worktree creation"):
-            client.app.state.delivery_service.deliver(candidate.task.task_id, DeliverySubmission.model_validate(body))
+            client.app.state.delivery_service.deliver(
+                candidate.task.task_id, DeliverySubmission.model_validate(body)
+            )
 
-    preparing, = records(client, candidate.task)
+    (preparing,) = records(client, candidate.task)
     assert preparing["status"] == "preparing"
     assert preparing["tree_sha"] == candidate.tree and preparing["commit_sha"]
     assert rev(candidate.repo, f"{preparing['commit_sha']}^{{tree}}") == candidate.tree
@@ -1150,7 +1435,9 @@ def test_preparing_delivery_rejects_changed_root_until_original_root_is_restored
     repo_before = files(candidate.repo, include_git=True)
     changed_root = tmp_path / "changed-deliveries"
 
-    with TestClient(create_app(client.app.state.task_store.path, deliveries_root=changed_root)) as relocated:
+    with TestClient(
+        create_app(client.app.state.task_store.path, deliveries_root=changed_root)
+    ) as relocated:
         state = delivery_state(relocated, candidate)
         assert state["can_deliver"] is False and "configuration changed" in state["reason"]
         assert state["delivery"] == preparing
@@ -1167,7 +1454,9 @@ def test_preparing_delivery_rejects_changed_root_until_original_root_is_restored
         return original_git(repo, *args, **kwargs)
 
     monkeypatch.setattr(delivery_module, "git", reuse_recorded_commit)
-    with TestClient(create_app(client.app.state.task_store.path, deliveries_root=tmp_path / "deliveries")) as restored:
+    with TestClient(
+        create_app(client.app.state.task_store.path, deliveries_root=tmp_path / "deliveries")
+    ) as restored:
         record = assert_completed(restored, candidate, post_delivery(restored, candidate, body))
         assert record["delivery_id"] == preparing["delivery_id"]
         assert record["commit_sha"] == preparing["commit_sha"]

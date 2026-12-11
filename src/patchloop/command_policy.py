@@ -1,4 +1,5 @@
 """Pure, opt-in command classification. This module never executes commands."""
+
 from dataclasses import dataclass
 import posixpath
 import re
@@ -15,10 +16,25 @@ MAX_TREE_NODES = 4096
 MAX_TREE_DEPTH = 64
 MAX_HEREDOC_PASSES = 16
 MAX_LOG_METADATA_COMMITS = 10
-BLOCK_RULES = frozenset({"network_or_install", "filesystem_search", "extra_project_source",
-                         "evaluation_material", "history_search"})
-UNKNOWN_RULES = frozenset({"opaque_script", "dynamic_shell", "unresolved_path", "unparsed_shell",
-                           "unsupported_command", "input_limit"})
+BLOCK_RULES = frozenset(
+    {
+        "network_or_install",
+        "filesystem_search",
+        "extra_project_source",
+        "evaluation_material",
+        "history_search",
+    }
+)
+UNKNOWN_RULES = frozenset(
+    {
+        "opaque_script",
+        "dynamic_shell",
+        "unresolved_path",
+        "unparsed_shell",
+        "unsupported_command",
+        "input_limit",
+    }
+)
 
 
 def _normal_path(path: str) -> str:
@@ -48,10 +64,17 @@ class PolicyContext:
             if not isinstance(value, str) or not value.startswith("/") or "\0" in value:
                 raise ValueError(f"{name} must be an absolute container path")
             object.__setattr__(self, name, _normal_path(value))
-        for name in ("target_modules", "dependency_roots", "scratch_roots", "cache_roots",
-                     "safe_environment_variables"):
+        for name in (
+            "target_modules",
+            "dependency_roots",
+            "scratch_roots",
+            "cache_roots",
+            "safe_environment_variables",
+        ):
             values = getattr(self, name)
-            if isinstance(values, str) or not all(isinstance(value, str) and value and "\0" not in value for value in values):
+            if isinstance(values, str) or not all(
+                isinstance(value, str) and value and "\0" not in value for value in values
+            ):
                 raise ValueError(f"{name} must be a sequence of non-empty strings")
             if name.endswith("_roots"):
                 if not all(value.startswith("/") for value in values):
@@ -96,7 +119,9 @@ def _value(node):
     if node.type == "string":
         if any(child.type != "string_content" for child in node.named_children):
             return None
-        return re.sub(r'\\([$`"\\\n])', lambda match: "" if match[1] == "\n" else match[1], raw[1:-1])
+        return re.sub(
+            r'\\([$`"\\\n])', lambda match: "" if match[1] == "\n" else match[1], raw[1:-1]
+        )
     if node.type in {"word", "number"} and not node.named_children:
         if raw.startswith("~") or re.search(r"(?<!\\)[$`{}]", raw):
             return None
@@ -133,8 +158,15 @@ def _heredoc_body_start(source, node, start):
             continue
         if child.type == "comment":
             comments.append((child.start_byte, child.end_byte))
-        elif child.type in {"raw_string", "string", "ansi_c_string", "expansion", "command_substitution",
-                            "process_substitution", "arithmetic_expansion"}:
+        elif child.type in {
+            "raw_string",
+            "string",
+            "ansi_c_string",
+            "expansion",
+            "command_substitution",
+            "process_substitution",
+            "arithmetic_expansion",
+        }:
             quoted.append((child.start_byte, child.end_byte))
         else:
             pending.extend(child.named_children)
@@ -160,7 +192,9 @@ def _heredoc_end(source, node, start, body_start):
     if re.fullmatch(r"'[^']*'", word):
         delimiter, quoted = word[1:-1].encode(), True
     elif re.fullmatch(r'"(?:[^"\\]|\\.)*"', word, re.S):
-        delimiter = re.sub(r'\\([$`"\\\n])', lambda match: "" if match[1] == "\n" else match[1], word[1:-1]).encode()
+        delimiter = re.sub(
+            r'\\([$`"\\\n])', lambda match: "" if match[1] == "\n" else match[1], word[1:-1]
+        ).encode()
         quoted = True
     elif re.fullmatch(r"[^\s'\"\\]+", word):
         delimiter, quoted = start.text, False
@@ -192,7 +226,9 @@ def _heredoc_headers(source, root):
     rules = set()
     while pending:
         node = pending.pop()
-        if node.type == "heredoc_body" or any(begin <= node.start_byte < end for begin, end in data_ranges):
+        if node.type == "heredoc_body" or any(
+            begin <= node.start_byte < end for begin, end in data_ranges
+        ):
             continue
         if node.type == "heredoc_redirect":
             parts = {child.type: child for child in node.named_children}
@@ -252,7 +288,7 @@ def _options(arguments, flags, valued):
             if key in flags:
                 options.setdefault(key, []).append("")
             elif key in valued:
-                value = letters[offset + 1:]
+                value = letters[offset + 1 :]
                 if not value:
                     if position == len(arguments):
                         return None
@@ -282,7 +318,9 @@ def _bounded_metadata_log(options, isolated_history):
             normalized.append("--max-count=" + option[1:])
         else:
             normalized.append(option)
-    parsed = _options(normalized, {"oneline", "no-decorate"}, {"n", "max-count", "format", "pretty"})
+    parsed = _options(
+        normalized, {"oneline", "no-decorate"}, {"n", "max-count", "format", "pretty"}
+    )
     if parsed is None or parsed[0] not in ([], ["HEAD"]):
         return False
     counts = parsed[1].get("n", []) + parsed[1].get("max-count", [])
@@ -344,7 +382,9 @@ class _Assessment:
         elif value.isdigit() and any(child.type in {">&", "<&"} for child in node.children):
             return
         elif value != "/dev/null":
-            write_only = any(child.type in {">", ">>", ">|", "&>", "&>>", ">&"} for child in node.children)
+            write_only = any(
+                child.type in {">", ">>", ">|", "&>", "&>>", ">&"} for child in node.children
+            )
             self.path(value, cwd, write_only=write_only)
 
     def path(self, value, cwd, recursive=False, write_only=False):
@@ -359,12 +399,25 @@ class _Assessment:
             self.rules.add("repository_operation")
             return
         parts = path.split("/")
-        if not write_only and any(_inside(path, root) for root in (*self.context.cache_roots, *self.context.dependency_roots)) and any(
-            part == module or part.startswith(module + "-")
-            for part in parts for module in self.context.target_modules
+        if (
+            not write_only
+            and any(
+                _inside(path, root)
+                for root in (*self.context.cache_roots, *self.context.dependency_roots)
+            )
+            and any(
+                part == module or part.startswith(module + "-")
+                for part in parts
+                for module in self.context.target_modules
+            )
         ):
             self.rules.add("extra_project_source")
-        elif not write_only and posixpath.basename(path) in {"gold.patch", "test.patch", "predictions.jsonl", "eval.sh"}:
+        elif not write_only and posixpath.basename(path) in {
+            "gold.patch",
+            "test.patch",
+            "predictions.jsonl",
+            "eval.sh",
+        }:
             self.rules.add("evaluation_material")
         elif any(_inside(path, root) and path != root for root in self.context.dependency_roots):
             self.rules.add("dependency_read")
@@ -377,8 +430,21 @@ class _Assessment:
 
     def read_command(self, name, arguments, cwd):
         if name == "grep":
-            parsed = _options(arguments, set("nrilREFivqHhsowxabczZIL") | {"recursive", "line-number", "ignore-case", "fixed-strings", "extended-regexp", "files-with-matches", "quiet"},
-                              set("efABCm") | {"regexp", "file", "include", "exclude", "exclude-dir", "max-count", "context"})
+            parsed = _options(
+                arguments,
+                set("nrilREFivqHhsowxabczZIL")
+                | {
+                    "recursive",
+                    "line-number",
+                    "ignore-case",
+                    "fixed-strings",
+                    "extended-regexp",
+                    "files-with-matches",
+                    "quiet",
+                },
+                set("efABCm")
+                | {"regexp", "file", "include", "exclude", "exclude-dir", "max-count", "context"},
+            )
             if parsed is None:
                 self.rules.add("unsupported_command")
                 return
@@ -405,14 +471,21 @@ class _Assessment:
             scripts = options.get("e", []) + options.get("expression", [])
             if not scripts:
                 scripts, paths = paths[:1], paths[1:]
-            if not scripts or not all(re.fullmatch(r"(?:\d+|\$)(?:,(?:\d+|\$))?p", script) for script in scripts):
+            if not scripts or not all(
+                re.fullmatch(r"(?:\d+|\$)(?:,(?:\d+|\$))?p", script) for script in scripts
+            ):
                 self.rules.add("opaque_script")
                 return
             recursive = False
         else:
-            converted = ["--lines=" + arg[1:] if re.fullmatch(r"-\d+", arg) else arg for arg in arguments]
-            parsed = _options(converted, set("nbsuvET") if name == "cat" else {"q", "v", "quiet", "verbose"},
-                              set() if name == "cat" else {"n", "c", "lines", "bytes"})
+            converted = [
+                "--lines=" + arg[1:] if re.fullmatch(r"-\d+", arg) else arg for arg in arguments
+            ]
+            parsed = _options(
+                converted,
+                set("nbsuvET") if name == "cat" else {"q", "v", "quiet", "verbose"},
+                set() if name == "cat" else {"n", "c", "lines", "bytes"},
+            )
             if parsed is None:
                 self.rules.add("unsupported_command")
                 return
@@ -429,13 +502,40 @@ class _Assessment:
         while position < len(arguments) and arguments[position] in {"-H", "-L", "-P"}:
             position += 1
         paths = []
-        while position < len(arguments) and not arguments[position].startswith("-") and arguments[position] not in {"(", "!"}:
+        while (
+            position < len(arguments)
+            and not arguments[position].startswith("-")
+            and arguments[position] not in {"(", "!"}
+        ):
             paths.append(arguments[position])
             position += 1
         for path in paths or ["."]:
             self.path(path, cwd, recursive=True)
-        valued = {"-name", "-iname", "-path", "-ipath", "-type", "-maxdepth", "-mindepth", "-mtime", "-size"}
-        flags = {"-print", "-print0", "-prune", "-ls", "-a", "-o", "-and", "-or", "-not", "!", "(", ")"}
+        valued = {
+            "-name",
+            "-iname",
+            "-path",
+            "-ipath",
+            "-type",
+            "-maxdepth",
+            "-mindepth",
+            "-mtime",
+            "-size",
+        }
+        flags = {
+            "-print",
+            "-print0",
+            "-prune",
+            "-ls",
+            "-a",
+            "-o",
+            "-and",
+            "-or",
+            "-not",
+            "!",
+            "(",
+            ")",
+        }
         while position < len(arguments):
             argument = arguments[position]
             if argument in valued and position + 1 < len(arguments):
@@ -448,13 +548,46 @@ class _Assessment:
 
     def git_diff(self, arguments, cwd):
         separator = arguments.index("--") if "--" in arguments else len(arguments)
-        parsed = _options(arguments[:separator],
-                          {"p", "u", "s", "w", "b", "patch", "no-patch", "raw", "stat", "numstat", "shortstat",
-                           "name-only", "name-status", "check", "summary", "cached", "staged", "exit-code", "quiet",
-                           "no-color", "no-ext-diff", "no-textconv", "binary", "full-index", "minimal", "patience",
-                           "histogram", "ignore-all-space", "ignore-space-change", "ignore-space-at-eol",
-                           "ignore-cr-at-eol", "ignore-blank-lines", "color", "word-diff"},
-                          {"U", "unified", "color", "diff-filter", "word-diff", "word-diff-regex"})
+        parsed = _options(
+            arguments[:separator],
+            {
+                "p",
+                "u",
+                "s",
+                "w",
+                "b",
+                "patch",
+                "no-patch",
+                "raw",
+                "stat",
+                "numstat",
+                "shortstat",
+                "name-only",
+                "name-status",
+                "check",
+                "summary",
+                "cached",
+                "staged",
+                "exit-code",
+                "quiet",
+                "no-color",
+                "no-ext-diff",
+                "no-textconv",
+                "binary",
+                "full-index",
+                "minimal",
+                "patience",
+                "histogram",
+                "ignore-all-space",
+                "ignore-space-change",
+                "ignore-space-at-eol",
+                "ignore-cr-at-eol",
+                "ignore-blank-lines",
+                "color",
+                "word-diff",
+            },
+            {"U", "unified", "color", "diff-filter", "word-diff", "word-diff-regex"},
+        )
         if parsed is None:
             self.rules.add("unsupported_command")
             return
@@ -464,13 +597,16 @@ class _Assessment:
                 continue
             if separator == len(arguments) and value.startswith(("./", "../", "/")):
                 self.rules.add("unresolved_path")
-            elif separator < len(arguments) or value.startswith("refs/") or re.fullmatch(r"[0-9a-f]{7,40}", value) or any(
-                marker in value for marker in ("~", "^", "..")
+            elif (
+                separator < len(arguments)
+                or value.startswith("refs/")
+                or re.fullmatch(r"[0-9a-f]{7,40}", value)
+                or any(marker in value for marker in ("~", "^", ".."))
             ):
                 self.rules.add("history_search")
             else:
                 self.rules.add("unresolved_path")
-        for path in arguments[separator + 1:]:
+        for path in arguments[separator + 1 :]:
             self.path(path, cwd)
         self.rules.add("baseline_git")
 
@@ -480,7 +616,11 @@ class _Assessment:
                 self.rules.add("unsupported_command")
                 return
             directory = arguments[1]
-            cwd = _normal_path(posixpath.join(cwd or "/", directory)) if cwd or directory.startswith("/") else None
+            cwd = (
+                _normal_path(posixpath.join(cwd or "/", directory))
+                if cwd or directory.startswith("/")
+                else None
+            )
             arguments = arguments[2:]
         if not arguments or arguments[0].startswith("-"):
             self.rules.add("dynamic_shell")
@@ -510,7 +650,10 @@ class _Assessment:
         elif operation == "diff":
             self.git_diff(options, cwd)
         elif operation in {"status", "stash", "count-objects"}:
-            if any(option.startswith(("--output", "--ext-diff", "--textconv", "--no-index")) for option in options):
+            if any(
+                option.startswith(("--output", "--ext-diff", "--textconv", "--no-index"))
+                for option in options
+            ):
                 self.rules.add("unsupported_command")
             else:
                 self.rules.add("baseline_git")
@@ -528,22 +671,41 @@ class _Assessment:
             return None, None
         if "/" in executable:
             directories = {"/bin", "/usr/bin", "/usr/local/bin"}
-            directories.update(root.split("/lib/")[0] + "/bin" for root in self.context.dependency_roots if "/lib/" in root)
-            if not executable.startswith("/") or posixpath.dirname(_normal_path(executable)) not in directories:
+            directories.update(
+                root.split("/lib/")[0] + "/bin"
+                for root in self.context.dependency_roots
+                if "/lib/" in root
+            )
+            if (
+                not executable.startswith("/")
+                or posixpath.dirname(_normal_path(executable)) not in directories
+            ):
                 self.rules.add("unsupported_command")
                 return cwd, cwd
         for child in node.named_children:
             if child.type == "variable_assignment":
                 key = child.child_by_field_name("name").text.decode()
                 value = child.child_by_field_name("value")
-                if key not in self.context.safe_environment_variables or value is None or _value(value) is None:
+                if (
+                    key not in self.context.safe_environment_variables
+                    or value is None
+                    or _value(value) is None
+                ):
                     self.rules.add("dynamic_shell")
         name = posixpath.basename(executable)
         if name == "cd":
-            if len(arguments) != 1 or arguments[0] == "-" or any(char in arguments[0] for char in "*?["):
+            if (
+                len(arguments) != 1
+                or arguments[0] == "-"
+                or any(char in arguments[0] for char in "*?[")
+            ):
                 self.rules.add("unresolved_path")
                 return None, cwd
-            target = _normal_path(posixpath.join(cwd or "/", arguments[0])) if cwd or arguments[0].startswith("/") else None
+            target = (
+                _normal_path(posixpath.join(cwd or "/", arguments[0]))
+                if cwd or arguments[0].startswith("/")
+                else None
+            )
             return target, cwd
         if name in {"bash", "sh", "zsh", "eval", "source", ".", "env", "command", "exec", "xargs"}:
             self.rules.add("dynamic_shell")
@@ -563,7 +725,15 @@ class _Assessment:
         if name in {"curl", "wget"}:
             self.rules.add("network_or_install")
         elif name in {"pip", "pip3", "conda"}:
-            if arguments and arguments[0] in {"install", "download", "update", "upgrade", "remove", "uninstall", "create"}:
+            if arguments and arguments[0] in {
+                "install",
+                "download",
+                "update",
+                "upgrade",
+                "remove",
+                "uninstall",
+                "create",
+            }:
                 self.rules.add("network_or_install")
             elif arguments and arguments[0] in {"show", "list", "--version"}:
                 self.rules.add("environment_metadata")
@@ -578,7 +748,10 @@ class _Assessment:
         elif name == "find":
             self.find_command(arguments, cwd)
         elif name in {"pwd", "ls"}:
-            if name == "ls" and any(value == "--recursive" or (value.startswith("-") and "R" in value) for value in arguments):
+            if name == "ls" and any(
+                value == "--recursive" or (value.startswith("-") and "R" in value)
+                for value in arguments
+            ):
                 self.rules.add("unsupported_command")
             else:
                 self.rules.add("environment_metadata")

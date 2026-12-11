@@ -15,7 +15,12 @@ def git(repo, *args, input=None, check=True):
     env.update(GIT_CONFIG_NOSYSTEM="1", GIT_CONFIG_GLOBAL=os.devnull, GIT_CONFIG_SYSTEM=os.devnull)
     return subprocess.run(
         ["git", "-c", "core.hooksPath=" + os.devnull, "-c", "core.fsmonitor=false", *args],
-        cwd=repo, env=env, input=input, capture_output=True, check=check, timeout=15,
+        cwd=repo,
+        env=env,
+        input=input,
+        capture_output=True,
+        check=check,
+        timeout=15,
     )
 
 
@@ -45,8 +50,16 @@ def repos(tmp_path):
 def candidate(builder, base, *options):
     git(builder, "add", "-A")
     patch = git(
-        builder, "diff", "--cached", "--binary", "--full-index", "--no-ext-diff", "--no-textconv",
-        *options, base, "--",
+        builder,
+        "diff",
+        "--cached",
+        "--binary",
+        "--full-index",
+        "--no-ext-diff",
+        "--no-textconv",
+        *options,
+        base,
+        "--",
     ).stdout
     tree = git(builder, "write-tree").stdout.decode().strip()
     return patch, tree
@@ -89,7 +102,9 @@ def test_inspects_actual_add_delete_edit_without_changing_dirty_repository(repos
 
     result = inspect_patch(repo, base, patch, write_objects=write_objects)
 
-    assert result == PatchInspection(tree_sha=tree, changed_paths=["base.txt", "new.txt", "remove.txt"])
+    assert result == PatchInspection(
+        tree_sha=tree, changed_paths=["base.txt", "new.txt", "remove.txt"]
+    )
     after = snapshot(repo)
     if not write_objects:
         assert after == before
@@ -97,14 +112,20 @@ def test_inspects_actual_add_delete_edit_without_changing_dirty_repository(repos
     else:
         # Existing objects are never rewritten, and all other repository state
         # (including refs, original index, dirty files, and config) is identical.
-        outside_objects = lambda state: {k: v for k, v in state.items() if k != ".git/objects" and not k.startswith(".git/objects/")}
+        outside_objects = lambda state: {
+            k: v
+            for k, v in state.items()
+            if k != ".git/objects" and not k.startswith(".git/objects/")
+        }
         assert outside_objects(after) == outside_objects(before)
         for name, state in before.items():
             if name.startswith(".git/objects/") and state[2] is not None:
                 assert after[name] == state
         assert git(repo, "show", f"{tree}:new.txt").stdout == b"candidate addition\n"
         assert git(repo, "fsck", "--no-reflogs", tree).returncode == 0
-        commit = git(repo, "commit-tree", tree, "-p", base, "-m", "parent integration").stdout.strip()
+        commit = git(
+            repo, "commit-tree", tree, "-p", base, "-m", "parent integration"
+        ).stdout.strip()
         assert git(repo, "rev-parse", commit.decode() + "^{tree}").stdout.strip().decode() == tree
 
 
@@ -123,17 +144,24 @@ def test_all_change_types_enforce_path_policy(repos, policy, operation):
     else:
         target.write_text("changed\n")
     patch, _ = candidate(builder, base)
-    kwargs = {"protected_paths": ("src/*",)} if policy == "protected" else {"allowed_paths": ("tests/*",)}
+    kwargs = (
+        {"protected_paths": ("src/*",)}
+        if policy == "protected"
+        else {"allowed_paths": ("tests/*",)}
+    )
     before = snapshot(repo)
     with pytest.raises(PatchPolicyError, match="path protected|outside allowed_paths"):
         inspect_patch(repo, base, patch, **kwargs)
     assert snapshot(repo) == before
 
 
-@pytest.mark.parametrize("old,new", [
-    ("old.txt", "new.txt"),
-    ("old.txt", 'src/新 名 "quoted".txt'),
-])
+@pytest.mark.parametrize(
+    "old,new",
+    [
+        ("old.txt", "new.txt"),
+        ("old.txt", 'src/新 名 "quoted".txt'),
+    ],
+)
 def test_rename_checks_both_source_and_destination(repos, old, new):
     repo, base, builder = repos
     (builder / old).rename(builder / new)
@@ -149,10 +177,19 @@ def test_rename_checks_both_source_and_destination(repos, old, new):
             inspect_patch(repo, base, patch, allowed_paths=(endpoint,))
 
 
-@pytest.mark.parametrize("name", [
-    "src/with space.txt", 'src/with"quote.txt', "src/中文.txt", "src/with\ttab.txt",
-    "src/with\nnewline.txt", "src/back\\slash.txt", "src/-option.txt", "src/trailing .txt",
-])
+@pytest.mark.parametrize(
+    "name",
+    [
+        "src/with space.txt",
+        'src/with"quote.txt',
+        "src/中文.txt",
+        "src/with\ttab.txt",
+        "src/with\nnewline.txt",
+        "src/back\\slash.txt",
+        "src/-option.txt",
+        "src/trailing .txt",
+    ],
+)
 def test_git_quoted_paths_are_decoded_before_policy_matching(repos, name):
     repo, base, builder = repos
     (builder / name).write_text("new content\n")
@@ -167,7 +204,13 @@ def test_non_utf8_filename_round_trips(repos):
     name = "src/raw-\udcff.txt"
     # Build this in Git's index: macOS filesystems cannot store arbitrary bytes.
     blob = git(builder, "hash-object", "-w", "--stdin", input=b"content\n").stdout.strip()
-    git(builder, "update-index", "-z", "--index-info", input=b"100644 " + blob + b"\t" + os.fsencode(name) + b"\0")
+    git(
+        builder,
+        "update-index",
+        "-z",
+        "--index-info",
+        input=b"100644 " + blob + b"\t" + os.fsencode(name) + b"\0",
+    )
     patch = git(builder, "diff", "--cached", "--binary", "--full-index", base).stdout
     assert inspect_patch(repo, base, patch).changed_paths == [name]
     with pytest.raises(PatchPolicyError, match="path protected"):
@@ -265,15 +308,18 @@ def test_misleading_diff_header_cannot_hide_protected_path(repos):
     assert snapshot(repo) == before
 
 
-@pytest.mark.parametrize("allowed,protected,reject", [
-    (("src/*",), (), False),
-    (("*.txt",), (), False),  # fnmatchcase '*' includes slash.
-    (("SRC/*",), (), True),
-    (("/src/*",), (), True),
-    (("src/*",), ("src/keep.txt",), True),
-    ((), ("SRC/*",), False),
-    ((), ("**/keep.txt",), True),
-])
+@pytest.mark.parametrize(
+    "allowed,protected,reject",
+    [
+        (("src/*",), (), False),
+        (("*.txt",), (), False),  # fnmatchcase '*' includes slash.
+        (("SRC/*",), (), True),
+        (("/src/*",), (), True),
+        (("src/*",), ("src/keep.txt",), True),
+        ((), ("SRC/*",), False),
+        ((), ("**/keep.txt",), True),
+    ],
+)
 def test_patterns_use_case_sensitive_root_relative_fnmatch(repos, allowed, protected, reject):
     repo, base, builder = repos
     (builder / "src/keep.txt").write_text("change\n")
@@ -282,7 +328,9 @@ def test_patterns_use_case_sensitive_root_relative_fnmatch(repos, allowed, prote
         with pytest.raises(PatchPolicyError):
             inspect_patch(repo, base, patch, allowed_paths=allowed, protected_paths=protected)
     else:
-        assert inspect_patch(repo, base, patch, allowed_paths=allowed, protected_paths=protected).changed_paths == ["src/keep.txt"]
+        assert inspect_patch(
+            repo, base, patch, allowed_paths=allowed, protected_paths=protected
+        ).changed_paths == ["src/keep.txt"]
 
 
 def test_module_has_no_implicit_test_file_protection(repos):
@@ -310,7 +358,9 @@ def test_unchanged_symlink_gitlink_and_control_files_do_not_block_regular_edit(r
     assert snapshot(repo) == before
 
 
-@pytest.mark.parametrize("name", [".gitattributes", "nested/.gitattributes", ".gitmodules", "nested/.gitmodules"])
+@pytest.mark.parametrize(
+    "name", [".gitattributes", "nested/.gitattributes", ".gitmodules", "nested/.gitmodules"]
+)
 @pytest.mark.parametrize("operation", ["add", "edit", "delete", "rename"])
 def test_git_control_files_cannot_change(repos, name, operation):
     repo, base, builder = repos
@@ -334,7 +384,9 @@ def test_git_control_files_cannot_change(repos, name, operation):
         inspect_patch(repo, base, patch, allowed_paths=("*",))
 
 
-@pytest.mark.parametrize("path", [".git/config", "dir/.git/config", ".GIT/config", "dir/../escape", "/absolute"])
+@pytest.mark.parametrize(
+    "path", [".git/config", "dir/.git/config", ".GIT/config", "dir/../escape", "/absolute"]
+)
 def test_unsafe_and_dot_git_paths_are_rejected(repos, path):
     repo, base, _ = repos
     patch = (
@@ -348,12 +400,18 @@ def test_unsafe_and_dot_git_paths_are_rejected(repos, path):
 
 
 @pytest.mark.parametrize("kind", ["symlink", "gitlink"])
-@pytest.mark.parametrize("operation", ["add", "edit", "delete", "to_regular", "from_regular", "rename"])
+@pytest.mark.parametrize(
+    "operation", ["add", "edit", "delete", "to_regular", "from_regular", "rename"]
+)
 def test_any_changed_symlink_or_gitlink_is_rejected(repos, kind, operation):
     repo, base, builder = repos
     name = "special"
     mode = "120000" if kind == "symlink" else "160000"
-    object_id = git(builder, "hash-object", "-w", "--stdin", input=b"old.txt").stdout.strip().decode() if kind == "symlink" else base
+    object_id = (
+        git(builder, "hash-object", "-w", "--stdin", input=b"old.txt").stdout.strip().decode()
+        if kind == "symlink"
+        else base
+    )
 
     def stage_special(oid=object_id, path=name):
         git(builder, "update-index", "--add", "--cacheinfo", f"{mode},{oid},{path}")
@@ -374,12 +432,18 @@ def test_any_changed_symlink_or_gitlink_is_rejected(repos, kind, operation):
         git(builder, "update-index", "--force-remove", name)
         stage_special(path="renamed-special")
     else:
-        replacement = git(builder, "hash-object", "-w", "--stdin", input=b"new target\n").stdout.strip().decode()
+        replacement = (
+            git(builder, "hash-object", "-w", "--stdin", input=b"new target\n")
+            .stdout.strip()
+            .decode()
+        )
         if operation == "to_regular":
             git(builder, "update-index", "--cacheinfo", f"100644,{replacement},{name}")
         else:
             stage_special(oid=replacement if kind == "symlink" else base)
-    patch = git(builder, "diff", "--cached", "--binary", "--full-index", "--find-renames", base, "--").stdout
+    patch = git(
+        builder, "diff", "--cached", "--binary", "--full-index", "--find-renames", base, "--"
+    ).stdout
     assert patch
     before = snapshot(repo)
     with pytest.raises(PatchPolicyError, match="symlink, gitlink"):
@@ -387,7 +451,9 @@ def test_any_changed_symlink_or_gitlink_is_rejected(repos, kind, operation):
     assert snapshot(repo) == before
 
 
-@pytest.mark.parametrize("patch", [b"", b" \n\t", b"not a patch", b"diff --git a/x b/x\n@@ broken\n"])
+@pytest.mark.parametrize(
+    "patch", [b"", b" \n\t", b"not a patch", b"diff --git a/x b/x\n@@ broken\n"]
+)
 def test_empty_or_malformed_patch_is_rejected(repos, patch):
     repo, base, _ = repos
     before = snapshot(repo)
@@ -411,7 +477,10 @@ def test_no_effect_and_non_applicable_patches_are_rejected(repos):
         inspect_patch(repo, base, broken)
 
 
-@pytest.mark.parametrize("base", ["HEAD", "abc123", "0" * 39, "0" * 41, "0" * 63, "0" * 65, "g" * 40, "--help", "0" * 40 + "\n"])
+@pytest.mark.parametrize(
+    "base",
+    ["HEAD", "abc123", "0" * 39, "0" * 41, "0" * 63, "0" * 65, "g" * 40, "--help", "0" * 40 + "\n"],
+)
 def test_base_must_be_full_hex_commit_id(repos, base):
     repo, _, _ = repos
     with pytest.raises(PatchPolicyError, match="40- or 64-digit"):
@@ -452,7 +521,13 @@ def test_repository_layouts_and_alternates(repos, tmp_path, repo_kind):
         git(repo, "worktree", "add", "--detach", str(target), base)
     elif repo_kind in {"bare", "shared_clone"}:
         target = tmp_path / repo_kind
-        git(tmp_path, "clone", "--bare" if repo_kind == "bare" else "--shared", str(repo), str(target))
+        git(
+            tmp_path,
+            "clone",
+            "--bare" if repo_kind == "bare" else "--shared",
+            str(repo),
+            str(target),
+        )
     else:
         target = repo / "src"
     before = snapshot(tmp_path)
@@ -471,7 +546,9 @@ def test_alternate_paths_with_colons_quotes_newlines_and_unicode(repos, tmp_path
     assert snapshot(target) == before
 
 
-def test_inherited_git_environment_and_config_cannot_redirect_or_execute(repos, tmp_path, monkeypatch):
+def test_inherited_git_environment_and_config_cannot_redirect_or_execute(
+    repos, tmp_path, monkeypatch
+):
     repo, base, builder = repos
     (builder / "base.txt").write_text("candidate\n")
     patch, tree = candidate(builder, base)
@@ -484,31 +561,46 @@ def test_inherited_git_environment_and_config_cannot_redirect_or_execute(repos, 
     for name in ("post-index-change", "pre-auto-gc", "reference-transaction"):
         (hooks / name).symlink_to(script)
     for key, value in (
-        ("core.hooksPath", str(hooks)), ("core.fsmonitor", str(script)),
-        ("diff.external", str(script)), ("diff.hostile.textconv", str(script)),
-        ("filter.hostile.clean", str(script)), ("filter.hostile.smudge", str(script)),
-        ("filter.hostile.required", "true"), ("core.attributesFile", str(tmp_path / "attributes")),
+        ("core.hooksPath", str(hooks)),
+        ("core.fsmonitor", str(script)),
+        ("diff.external", str(script)),
+        ("diff.hostile.textconv", str(script)),
+        ("filter.hostile.clean", str(script)),
+        ("filter.hostile.smudge", str(script)),
+        ("filter.hostile.required", "true"),
+        ("core.attributesFile", str(tmp_path / "attributes")),
     ):
         git(repo, "config", key, value)
     (tmp_path / "attributes").write_text("* diff=hostile filter=hostile\n")
     (repo / ".git/info").mkdir(exist_ok=True)
     (repo / ".git/info/attributes").write_text("* diff=hostile filter=hostile\n")
     config = tmp_path / "hostile.config"
-    config.write_text(f"[core]\n fsmonitor = {script}\n hooksPath = {hooks}\n[diff]\n external = {script}\n")
+    config.write_text(
+        f"[core]\n fsmonitor = {script}\n hooksPath = {hooks}\n[diff]\n external = {script}\n"
+    )
     # A template hook would execute on temporary-index updates if init loaded it.
     template = tmp_path / "template"
     (template / "hooks").mkdir(parents=True)
     (template / "hooks/post-index-change").symlink_to(script)
     env = {
-        "GIT_DIR": str(builder / ".git"), "GIT_COMMON_DIR": str(builder / ".git"),
-        "GIT_WORK_TREE": str(builder), "GIT_INDEX_FILE": str(builder / ".git/index"),
+        "GIT_DIR": str(builder / ".git"),
+        "GIT_COMMON_DIR": str(builder / ".git"),
+        "GIT_WORK_TREE": str(builder),
+        "GIT_INDEX_FILE": str(builder / ".git/index"),
         "GIT_OBJECT_DIRECTORY": str(builder / ".git/objects"),
         "GIT_ALTERNATE_OBJECT_DIRECTORIES": "/nonexistent",
-        "GIT_CONFIG_GLOBAL": str(config), "GIT_CONFIG_SYSTEM": str(config),
-        "GIT_CONFIG_COUNT": "1", "GIT_CONFIG_KEY_0": "core.fsmonitor", "GIT_CONFIG_VALUE_0": str(script),
-        "GIT_CONFIG_PARAMETERS": "'core.bare=false'", "GIT_EXTERNAL_DIFF": str(script),
-        "GIT_DIFF_OPTS": "--invalid", "GIT_TEMPLATE_DIR": str(template),
-        "GIT_EXEC_PATH": "/nonexistent", "GIT_TRACE": str(marker), "GIT_NAMESPACE": "hostile",
+        "GIT_CONFIG_GLOBAL": str(config),
+        "GIT_CONFIG_SYSTEM": str(config),
+        "GIT_CONFIG_COUNT": "1",
+        "GIT_CONFIG_KEY_0": "core.fsmonitor",
+        "GIT_CONFIG_VALUE_0": str(script),
+        "GIT_CONFIG_PARAMETERS": "'core.bare=false'",
+        "GIT_EXTERNAL_DIFF": str(script),
+        "GIT_DIFF_OPTS": "--invalid",
+        "GIT_TEMPLATE_DIR": str(template),
+        "GIT_EXEC_PATH": "/nonexistent",
+        "GIT_TRACE": str(marker),
+        "GIT_NAMESPACE": "hostile",
     }
     for key, value in env.items():
         monkeypatch.setenv(key, value)
@@ -540,7 +632,9 @@ def test_timeout_becomes_policy_error_and_leaves_repository_unchanged(repos, mon
 
 
 @pytest.mark.parametrize("process_filter", [False, True])
-def test_git_helper_disables_filters_even_when_status_reads_original_index(repos, tmp_path, process_filter):
+def test_git_helper_disables_filters_even_when_status_reads_original_index(
+    repos, tmp_path, process_filter
+):
     repo, _, _ = repos
     marker = tmp_path / "FILTER_EXECUTED"
     script = tmp_path / "hostile-filter.sh"
@@ -560,7 +654,9 @@ def test_git_helper_disables_filters_even_when_status_reads_original_index(repos
     content = (repo / "base.txt").read_bytes()
     (repo / "base.txt").write_bytes(content.replace(b"original", b"modified"))
     before = snapshot(repo)
-    status = patch_policy._git(repo, patch_policy._git_environment(), "status", "--porcelain=v1", "-z")
+    status = patch_policy._git(
+        repo, patch_policy._git_environment(), "status", "--porcelain=v1", "-z"
+    )
     assert b" M base.txt\0" in status
     assert not marker.exists()
     assert snapshot(repo) == before

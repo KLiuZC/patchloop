@@ -22,16 +22,26 @@ class PatchInspection:
 
 _GIT_TIMEOUT = 30
 _GIT_OPTIONS = (
-    "-c", "core.hooksPath=" + os.devnull,
-    "-c", "core.fsmonitor=false",
-    "-c", "core.attributesFile=" + os.devnull,
-    "-c", "core.autocrlf=false",
-    "-c", "core.protectHFS=true",
-    "-c", "core.protectNTFS=true",
-    "-c", "diff.external=",
-    "-c", "gc.auto=0",
-    "-c", "maintenance.auto=false",
-    "-c", "protocol.allow=never",
+    "-c",
+    "core.hooksPath=" + os.devnull,
+    "-c",
+    "core.fsmonitor=false",
+    "-c",
+    "core.attributesFile=" + os.devnull,
+    "-c",
+    "core.autocrlf=false",
+    "-c",
+    "core.protectHFS=true",
+    "-c",
+    "core.protectNTFS=true",
+    "-c",
+    "diff.external=",
+    "-c",
+    "gc.auto=0",
+    "-c",
+    "maintenance.auto=false",
+    "-c",
+    "protocol.allow=never",
 )
 
 
@@ -54,8 +64,12 @@ def _git_environment() -> dict[str, str]:
 
 
 def _run_git(
-    cwd: Path, env: dict[str, str], *args: str, input: bytes | None = None,
-    stdin: BinaryIO | None = None, stdout: BinaryIO | int = subprocess.PIPE,
+    cwd: Path,
+    env: dict[str, str],
+    *args: str,
+    input: bytes | None = None,
+    stdin: BinaryIO | None = None,
+    stdout: BinaryIO | int = subprocess.PIPE,
     config_options: tuple[str, ...] = (),
 ) -> bytes:
     try:
@@ -81,8 +95,12 @@ def _run_git(
 
 
 def _git(
-    cwd: Path, env: dict[str, str], *args: str, input: bytes | None = None,
-    stdin: BinaryIO | None = None, stdout: BinaryIO | int = subprocess.PIPE,
+    cwd: Path,
+    env: dict[str, str],
+    *args: str,
+    input: bytes | None = None,
+    stdin: BinaryIO | None = None,
+    stdout: BinaryIO | int = subprocess.PIPE,
 ) -> bytes:
     # Config enumeration does not read the index/worktree or run filters. Do
     # this before every operation, including nominally read-only commands such
@@ -91,10 +109,17 @@ def _git(
     keys = _run_git(cwd, env, "config", "--null", "--name-only", "--list", "--includes")
     options = []
     for key in keys.split(b"\0"):
-        if key.startswith(b"filter.") and key.rsplit(b".", 1)[-1] in {b"clean", b"smudge", b"process", b"required"}:
+        if key.startswith(b"filter.") and key.rsplit(b".", 1)[-1] in {
+            b"clean",
+            b"smudge",
+            b"process",
+            b"required",
+        }:
             value = "false" if key.endswith(b".required") else ""
             options.extend(("-c", key.decode("utf-8", "surrogateescape") + "=" + value))
-    return _run_git(cwd, env, *args, input=input, stdin=stdin, stdout=stdout, config_options=tuple(options))
+    return _run_git(
+        cwd, env, *args, input=input, stdin=stdin, stdout=stdout, config_options=tuple(options)
+    )
 
 
 def _quote_alternate(path: Path) -> str:
@@ -107,10 +132,21 @@ def _detach_objects(scratch: Path, env: dict[str, str], base_sha: str) -> dict[s
     # Git writes can refresh mtimes of *alternate* loose objects and packs.
     # Use the original alternates only for reads: pack the base commit and its
     # tree (not its history), then disconnect before any object-writing command.
-    object_ids = _git(scratch, env, "rev-list", "--objects", "--no-object-names", f"{base_sha}^{{tree}}")
-    detached = {key: value for key, value in env.items() if key != "GIT_ALTERNATE_OBJECT_DIRECTORIES"}
+    object_ids = _git(
+        scratch, env, "rev-list", "--objects", "--no-object-names", f"{base_sha}^{{tree}}"
+    )
+    detached = {
+        key: value for key, value in env.items() if key != "GIT_ALTERNATE_OBJECT_DIRECTORIES"
+    }
     with (scratch / "base.pack").open("w+b") as packed:
-        _git(scratch, env, "pack-objects", "--stdout", input=base_sha.encode("ascii") + b"\n" + object_ids, stdout=packed)
+        _git(
+            scratch,
+            env,
+            "pack-objects",
+            "--stdout",
+            input=base_sha.encode("ascii") + b"\n" + object_ids,
+            stdout=packed,
+        )
         packed.seek(0)
         _git(scratch, detached, "index-pack", "--stdin", stdin=packed)
     return detached
@@ -124,7 +160,9 @@ def _publish_objects(source: Path, destination: Path, hash_length: int) -> None:
         if len(fanout.name) != 2 or any(char not in "0123456789abcdef" for char in fanout.name):
             continue
         for obj in fanout.iterdir():
-            if len(obj.name) != hash_length - 2 or any(char not in "0123456789abcdef" for char in obj.name):
+            if len(obj.name) != hash_length - 2 or any(
+                char not in "0123456789abcdef" for char in obj.name
+            ):
                 continue
             target = destination / fanout.name / obj.name
             if target.exists():
@@ -164,12 +202,20 @@ def _changed_paths(raw: bytes, allowed: tuple[str, ...], protected: tuple[str, .
     # pass through the same policy (including pure renames and copies).
     for header, encoded_path in zip(fields[::2], fields[1::2]):
         metadata = header.split()
-        if len(metadata) != 5 or not metadata[0].startswith(b":") or metadata[4] not in {b"A", b"D", b"M", b"T"}:
+        if (
+            len(metadata) != 5
+            or not metadata[0].startswith(b":")
+            or metadata[4] not in {b"A", b"D", b"M", b"T"}
+        ):
             raise PatchPolicyError("invalid Git raw diff record")
         path = encoded_path.decode("utf-8", "surrogateescape")
         _check_path(path, allowed, protected)
         old_mode, new_mode = metadata[0][1:], metadata[1]
-        if old_mode not in {b"000000", b"100644", b"100755"} or new_mode not in {b"000000", b"100644", b"100755"}:
+        if old_mode not in {b"000000", b"100644", b"100755"} or new_mode not in {
+            b"000000",
+            b"100644",
+            b"100755",
+        }:
             raise PatchPolicyError(f"symlink, gitlink, or unsupported mode at path: {path!r}")
         paths.append(path)
     return paths
@@ -198,8 +244,10 @@ def inspect_patch(
     configuration. The base tree is packed temporarily to isolate even Git's
     object-mtime refreshes; its history is not copied.
     """
-    if not isinstance(base_sha, str) or len(base_sha) not in {40, 64} or any(
-        char not in "0123456789abcdefABCDEF" for char in base_sha
+    if (
+        not isinstance(base_sha, str)
+        or len(base_sha) not in {40, 64}
+        or any(char not in "0123456789abcdefABCDEF" for char in base_sha)
     ):
         raise PatchPolicyError("base_sha must be a full 40- or 64-digit hexadecimal commit ID")
     if not isinstance(patch, bytes) or not patch.strip():
@@ -208,15 +256,33 @@ def inspect_patch(
     env = _git_environment()
     try:
         repo_path = Path(repo_path).resolve()
-        objects = Path(os.fsdecode(_git(repo_path, env, "rev-parse", "--path-format=absolute", "--git-path", "objects").removesuffix(b"\n")))
-        object_format = _git(repo_path, env, "rev-parse", "--show-object-format=storage").strip().decode("ascii")
+        objects = Path(
+            os.fsdecode(
+                _git(
+                    repo_path, env, "rev-parse", "--path-format=absolute", "--git-path", "objects"
+                ).removesuffix(b"\n")
+            )
+        )
+        object_format = (
+            _git(repo_path, env, "rev-parse", "--show-object-format=storage")
+            .strip()
+            .decode("ascii")
+        )
         if object_format not in {"sha1", "sha256"}:
             raise PatchPolicyError("unsupported Git object format")
 
         with TemporaryDirectory(prefix="patch-policy-") as directory:
             scratch = Path(directory)
             git_dir = scratch / "repo.git"
-            _git(scratch, env, "init", "--bare", "--template=", f"--object-format={object_format}", str(git_dir))
+            _git(
+                scratch,
+                env,
+                "init",
+                "--bare",
+                "--template=",
+                f"--object-format={object_format}",
+                str(git_dir),
+            )
             isolated = {
                 **env,
                 "GIT_DIR": str(git_dir),
@@ -228,11 +294,30 @@ def inspect_patch(
                 raise PatchPolicyError("base_sha must identify a commit")
             isolated = _detach_objects(scratch, isolated, base_sha)
             _git(scratch, isolated, "read-tree", base_sha)
-            _git(scratch, isolated, "apply", "--cached", "--binary", "--whitespace=nowarn", "-", input=patch)
+            _git(
+                scratch,
+                isolated,
+                "apply",
+                "--cached",
+                "--binary",
+                "--whitespace=nowarn",
+                "-",
+                input=patch,
+            )
             raw = _git(
-                scratch, isolated, "diff", "--cached", "--raw", "-z", "--no-renames",
-                "--no-ext-diff", "--no-textconv", "--no-abbrev", "--ignore-submodules=none",
-                base_sha, "--",
+                scratch,
+                isolated,
+                "diff",
+                "--cached",
+                "--raw",
+                "-z",
+                "--no-renames",
+                "--no-ext-diff",
+                "--no-textconv",
+                "--no-abbrev",
+                "--ignore-submodules=none",
+                base_sha,
+                "--",
             )
             paths = _changed_paths(raw, allowed_paths, protected_paths)
             tree_sha = _git(scratch, isolated, "write-tree").strip().decode("ascii")

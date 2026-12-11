@@ -17,25 +17,39 @@ export class ApiError extends Error {
 }
 
 function invalidResponse(status, method, uncertainMessage) {
-  return new ApiError(`服务器返回的数据格式无效。${method === 'POST' ? uncertainMessage : ''}`, status)
+  return new ApiError(
+    `服务器返回的数据格式无效。${method === 'POST' ? uncertainMessage : ''}`,
+    status,
+  )
 }
 
 function detailMessage(detail) {
   if (isString(detail)) return detail.trim()
   if (!Array.isArray(detail)) return ''
-  return detail.map((entry) => {
-    if (isString(entry)) return entry.trim()
-    if (!isObject(entry) || !isString(entry.msg)) return ''
-    const location = Array.isArray(entry.loc)
-      ? entry.loc.filter((part) => isString(part) || typeof part === 'number').join('.')
-      : ''
-    return location ? `${location}: ${entry.msg}` : entry.msg
-  }).filter(Boolean).join('；')
+  return detail
+    .map((entry) => {
+      if (isString(entry)) return entry.trim()
+      if (!isObject(entry) || !isString(entry.msg)) return ''
+      const location = Array.isArray(entry.loc)
+        ? entry.loc.filter((part) => isString(part) || typeof part === 'number').join('.')
+        : ''
+      return location ? `${location}: ${entry.msg}` : entry.msg
+    })
+    .filter(Boolean)
+    .join('；')
 }
 
-export async function request(url, {
-  method = 'GET', signal, body, artifact = false, validate, uncertainMessage = uncertainSubmission,
-} = {}) {
+export async function request(
+  url,
+  {
+    method = 'GET',
+    signal,
+    body,
+    artifact = false,
+    validate,
+    uncertainMessage = uncertainSubmission,
+  } = {},
+) {
   let response
   let text
   try {
@@ -51,16 +65,20 @@ export async function request(url, {
     if (response && !response.ok) {
       throw new ApiError(`请求失败（HTTP ${response.status}）。`, response.status)
     }
-    throw new ApiError(method === 'POST'
-      ? `网络连接失败。${uncertainMessage}`
-      : '网络连接失败，请检查网络连接后重试。')
+    throw new ApiError(
+      method === 'POST'
+        ? `网络连接失败。${uncertainMessage}`
+        : '网络连接失败，请检查网络连接后重试。',
+    )
   }
 
   if (!response.ok) {
     let message = ''
     try {
       message = detailMessage(JSON.parse(text)?.detail)
-    } catch { /* A proxy may return HTML instead of FastAPI JSON. */ }
+    } catch {
+      /* A proxy may return HTML instead of FastAPI JSON. */
+    }
     throw new ApiError(message || `请求失败（HTTP ${response.status}）。`, response.status)
   }
   if (artifact) return text
@@ -77,8 +95,12 @@ export async function request(url, {
 
 // Nested records may be sparse; validate known fields only when they are present.
 function validFields(record, fields) {
-  return isObject(record) && Object.entries(fields).every(([key, check]) =>
-    !Object.hasOwn(record, key) || check(record[key]))
+  return (
+    isObject(record) &&
+    Object.entries(fields).every(
+      ([key, check]) => !Object.hasOwn(record, key) || check(record[key]),
+    )
+  )
 }
 
 function validVerification(record, baseline = false) {
@@ -96,10 +118,13 @@ function validVerification(record, baseline = false) {
 }
 
 function validValidation(record) {
-  return validVerification(record) && validFields(record, {
-    baseline: nullable((value) => validVerification(value, true)),
-    candidate: nullable((value) => validVerification(value)),
-  })
+  return (
+    validVerification(record) &&
+    validFields(record, {
+      baseline: nullable((value) => validVerification(value, true)),
+      candidate: nullable((value) => validVerification(value)),
+    })
+  )
 }
 
 function validResult(record) {
@@ -136,16 +161,19 @@ function validExecution(record) {
 // TaskSummary / TaskRecord from api/models.py. Never infer validation from completion or model text.
 export function validTask(task, detail = false) {
   if (!isObject(task) || !isString(task.task_id) || !task.task_id.trim()) return false
-  if (!taskStatuses.has(task.status) || !validationStatuses.has(task.validation_status)) return false
+  if (!taskStatuses.has(task.status) || !validationStatuses.has(task.validation_status))
+    return false
   if (!['repo_path', 'workdir', 'goal', 'error'].every((key) => isString(task[key]))) return false
   if (!['created_at', 'updated_at'].every((key) => isDate(task[key]))) return false
   if (!['started_at', 'finished_at'].every((key) => nullable(isDate)(task[key]))) return false
   if (typeof task.cleanup_pending !== 'boolean') return false
   if (!detail) return true
-  return ['base_sha', 'verification_command'].every((key) => isString(task[key]))
-    && nullable(isString)(task.artifacts_dir)
-    && nullable(validExecution)(task.execution)
-    && nullable(validResult)(task.result)
+  return (
+    ['base_sha', 'verification_command'].every((key) => isString(task[key])) &&
+    nullable(isString)(task.artifacts_dir) &&
+    nullable(validExecution)(task.execution) &&
+    nullable(validResult)(task.result)
+  )
 }
 
 export function listTasks({ status, cursor, signal } = {}) {
@@ -154,10 +182,11 @@ export function listTasks({ status, cursor, signal } = {}) {
   if (cursor) query.set('cursor', cursor)
   return request(`/api/tasks?${query}`, {
     signal,
-    validate: (page) => isObject(page)
-      && Array.isArray(page.items)
-      && page.items.every((task) => validTask(task))
-      && (page.next_cursor === null || (isString(page.next_cursor) && page.next_cursor.length > 0)),
+    validate: (page) =>
+      isObject(page) &&
+      Array.isArray(page.items) &&
+      page.items.every((task) => validTask(task)) &&
+      (page.next_cursor === null || (isString(page.next_cursor) && page.next_cursor.length > 0)),
   })
 }
 

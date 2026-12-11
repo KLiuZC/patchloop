@@ -54,7 +54,9 @@ def _write_json(path: Path, value: dict) -> None:
     path.parent.mkdir(parents=True, exist_ok=True)
     temporary = path.with_name(f".{path.name}.{uuid4().hex}.tmp")
     try:
-        temporary.write_text(json.dumps(value, ensure_ascii=False, indent=2) + "\n", encoding="utf-8")
+        temporary.write_text(
+            json.dumps(value, ensure_ascii=False, indent=2) + "\n", encoding="utf-8"
+        )
         os.replace(temporary, path)
     finally:
         temporary.unlink(missing_ok=True)
@@ -66,25 +68,53 @@ def execute_task(record: TaskRecord, artifacts: Path) -> RepairResult:
         raise ValueError("task has no execution configuration")
     if record.source is not None:
         from .api.issue_tasks import inspect_issue_task
+
         inspect_issue_task(record)
     inspected = subprocess.run(
-        ["docker", "image", "inspect", config.image, "--format", "{{.Id}} {{.Os}}/{{.Architecture}}"],
-        capture_output=True, text=True, timeout=30,
+        [
+            "docker",
+            "image",
+            "inspect",
+            config.image,
+            "--format",
+            "{{.Id}} {{.Os}}/{{.Architecture}}",
+        ],
+        capture_output=True,
+        text=True,
+        timeout=30,
     )
     image = inspected.stdout.split()
-    if inspected.returncode != 0 or len(image) != 2 or not re.fullmatch(r"sha256:[0-9a-f]{64}", image[0]):
-        raise RuntimeError("Docker image is not available locally; start Docker and prepare the requested image")
+    if (
+        inspected.returncode != 0
+        or len(image) != 2
+        or not re.fullmatch(r"sha256:[0-9a-f]{64}", image[0])
+    ):
+        raise RuntimeError(
+            "Docker image is not available locally; start Docker and prepare the requested image"
+        )
     image_id, platform = image
     if config.platform is not None and config.platform != platform:
-        raise ValueError(f"requested platform {config.platform} differs from local image platform {platform}")
+        raise ValueError(
+            f"requested platform {config.platform} differs from local image platform {platform}"
+        )
     llm = LLM(config.provider, config.model)
-    runtime = {"task_id": str(record.task_id), "image": config.image, "image_id": image_id, "platform": platform, "containers": []}
+    runtime = {
+        "task_id": str(record.task_id),
+        "image": config.image,
+        "image_id": image_id,
+        "platform": platform,
+        "containers": [],
+    }
 
     def runner_factory(root: Path, workdir: str):
         runner = DockerRunner(
-            image_id, workdir="/work" if workdir == "." else f"/work/{workdir}",
-            mount=root, mount_target="/work", platform=platform,
-            memory=f"{config.memory_mb}m", network="none",
+            image_id,
+            workdir="/work" if workdir == "." else f"/work/{workdir}",
+            mount=root,
+            mount_target="/work",
+            platform=platform,
+            memory=f"{config.memory_mb}m",
+            network="none",
             labels={"patchloop.task_id": str(record.task_id)},
         )
         runtime["containers"].append(runner.name)
@@ -102,11 +132,16 @@ def cleanup_task(record: TaskRecord) -> None:
         return
     found = subprocess.run(
         ["docker", "ps", "-aq", "--filter", f"label=patchloop.task_id={record.task_id}"],
-        capture_output=True, text=True, timeout=30, check=True,
+        capture_output=True,
+        text=True,
+        timeout=30,
+        check=True,
     )
     ids = found.stdout.split()
     if ids:
-        subprocess.run(["docker", "rm", "-f", *ids], capture_output=True, text=True, timeout=30, check=True)
+        subprocess.run(
+            ["docker", "rm", "-f", *ids], capture_output=True, text=True, timeout=30, check=True
+        )
 
 
 def _saved_result(task: TaskRecord) -> dict | None:
@@ -122,10 +157,15 @@ def _saved_result(task: TaskRecord) -> dict | None:
         if not all(isinstance(value, dict) for value in (summary, request, validation)):
             return None
         expected = task.to_repair_task().to_dict()
-        canonical = lambda value: json.dumps(value, sort_keys=True, ensure_ascii=False, allow_nan=False)
+        canonical = lambda value: json.dumps(
+            value, sort_keys=True, ensure_ascii=False, allow_nan=False
+        )
         if canonical(request) != canonical(expected):
             return None
-        if not isinstance(request.get("verification"), dict) or request["verification"].get("command") != task.verification_command:
+        if (
+            not isinstance(request.get("verification"), dict)
+            or request["verification"].get("command") != task.verification_command
+        ):
             return None
         if summary.get("task_id") != str(task.task_id) or summary.get("patch") != patch:
             return None
@@ -134,9 +174,14 @@ def _saved_result(task: TaskRecord) -> dict | None:
         if summary.get("validation_status") not in ("passed", "failed", "inconclusive", "not_run"):
             return None
         patch_hash = hashlib.sha256(patch.encode()).hexdigest() if patch else None
-        if (summary.get("validation") != validation or validation.get("status") != summary["validation_status"]
-                or validation.get("base_sha") != task.base_sha or validation.get("patch_sha256") != patch_hash
-                or validation.get("command") != task.verification_command or not isinstance(summary.get("error"), str)):
+        if (
+            summary.get("validation") != validation
+            or validation.get("status") != summary["validation_status"]
+            or validation.get("base_sha") != task.base_sha
+            or validation.get("patch_sha256") != patch_hash
+            or validation.get("command") != task.verification_command
+            or not isinstance(summary.get("error"), str)
+        ):
             return None
         return summary
     except (OSError, ValueError):
@@ -145,12 +190,16 @@ def _saved_result(task: TaskRecord) -> dict | None:
 
 class TaskWorker:
     def __init__(
-        self, store: TaskStore, artifacts_root: Path | None = None,
+        self,
+        store: TaskStore,
+        artifacts_root: Path | None = None,
         executor: Callable[[TaskRecord, Path], RepairResult] | None = None,
         log: Callable[[str], None] = print,
     ):
         self.store = store
-        self.artifacts_root = (artifacts_root or store.path.parent / "task-runs").expanduser().resolve()
+        self.artifacts_root = (
+            (artifacts_root or store.path.parent / "task-runs").expanduser().resolve()
+        )
         self.executor = executor or execute_task
         self.log = log
 
@@ -158,11 +207,21 @@ class TaskWorker:
         for task in self.store.running():
             result = _saved_result(task)
             if result is not None:
-                self.store.finish(task.task_id, status=result["execution_status"], validation_status=result["validation_status"],
-                                  error=result["error"], result=result)
+                self.store.finish(
+                    task.task_id,
+                    status=result["execution_status"],
+                    validation_status=result["validation_status"],
+                    error=result["error"],
+                    result=result,
+                )
                 self.log(f"task={task.task_id} restored saved result: {result['execution_status']}")
             else:
-                self.store.finish(task.task_id, status="interrupted", validation_status="inconclusive", error=reason)
+                self.store.finish(
+                    task.task_id,
+                    status="interrupted",
+                    validation_status="inconclusive",
+                    error=reason,
+                )
                 self.log(f"task={task.task_id} status=interrupted")
         for task in self.store.pending_cleanup():
             self._cleanup(task)
@@ -171,7 +230,9 @@ class TaskWorker:
         try:
             cleanup_task(task)
         except (OSError, subprocess.SubprocessError) as exc:
-            raise RuntimeError(f"task={task.task_id} container cleanup incomplete; restart worker when Docker is available") from exc
+            raise RuntimeError(
+                f"task={task.task_id} container cleanup incomplete; restart worker when Docker is available"
+            ) from exc
         self.store.mark_clean(task.task_id)
 
     def _execute(self, task: TaskRecord) -> None:
@@ -184,29 +245,50 @@ class TaskWorker:
         except Exception as exc:
             error = f"{type(exc).__name__}: {exc}"
             try:
-                _write_json(artifacts / "worker-error.json", {"task_id": str(task.task_id), "error": error})
+                _write_json(
+                    artifacts / "worker-error.json", {"task_id": str(task.task_id), "error": error}
+                )
             except OSError as write_error:
                 error += f"; error artifact unavailable: {type(write_error).__name__}"
-            self.store.finish(task.task_id, status="error", validation_status="inconclusive", error=error)
+            self.store.finish(
+                task.task_id, status="error", validation_status="inconclusive", error=error
+            )
         else:
-            self.store.finish(task.task_id, status=result.execution_status,
-                              validation_status=result.validation_status, error=result.error, result=result.to_dict())
+            self.store.finish(
+                task.task_id,
+                status=result.execution_status,
+                validation_status=result.validation_status,
+                error=result.error,
+                result=result.to_dict(),
+            )
         self._cleanup(task)
         finished = self.store.get(task.task_id)
-        self.log(f"task={task.task_id} status={finished.status} validation={finished.validation_status}")
+        self.log(
+            f"task={task.task_id} status={finished.status} validation={finished.validation_status}"
+        )
 
-    def run(self, *, once: bool = False, task_id: UUID | None = None, poll_interval: float = 1.0) -> int:
+    def run(
+        self, *, once: bool = False, task_id: UUID | None = None, poll_interval: float = 1.0
+    ) -> int:
         if poll_interval <= 0:
             raise ValueError("poll_interval must be positive")
         count = 0
         with worker_lock(self.store.path):
             self.store.initialize()
             try:
-                self._recover("worker exited before saving the final database state; task was not retried")
+                self._recover(
+                    "worker exited before saving the final database state; task was not retried"
+                )
                 if task_id is not None:
                     selected = self.store.get(task_id)
-                    if selected is None or selected.status != "queued" or selected.execution is None:
-                        raise ValueError("task must be queued and include execution configuration; submit a new request if needed")
+                    if (
+                        selected is None
+                        or selected.status != "queued"
+                        or selected.execution is None
+                    ):
+                        raise ValueError(
+                            "task must be queued and include execution configuration; submit a new request if needed"
+                        )
                 self.log(f"worker ready database={self.store.path}")
                 while True:
                     task = self.store.claim(self.artifacts_root, task_id)

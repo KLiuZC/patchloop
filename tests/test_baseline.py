@@ -12,7 +12,10 @@ def test_extract_diff_from_unlabelled_fence():
 
 
 def test_extract_diff_from_bare_text():
-    assert extract_diff("Some words\ndiff --git a/x.py b/x.py\n" + DIFF) == "diff --git a/x.py b/x.py\n" + DIFF
+    assert (
+        extract_diff("Some words\ndiff --git a/x.py b/x.py\n" + DIFF)
+        == "diff --git a/x.py b/x.py\n" + DIFF
+    )
 
 
 def test_extract_diff_returns_empty_when_absent():

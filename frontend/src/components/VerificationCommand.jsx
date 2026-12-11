@@ -3,10 +3,16 @@ import { Check, ChevronDown, ChevronUp, Copy, Terminal } from 'lucide-react'
 import { describeVerificationCommand } from '../lib/verification-command'
 
 function PlainCode({ code, label }) {
-  return <pre tabIndex={0} aria-label={label} className="verification-code-content"><code>{code}</code></pre>
+  return (
+    <pre tabIndex={0} aria-label={label} className="verification-code-content">
+      <code>{code}</code>
+    </pre>
+  )
 }
 
-const HighlightedCode = lazy(() => import('./VerificationHighlight').catch(() => ({ default: PlainCode })))
+const HighlightedCode = lazy(() =>
+  import('./VerificationHighlight').catch(() => ({ default: PlainCode })),
+)
 
 export default function VerificationCommand({ command, label = '验证命令' }) {
   if (typeof command !== 'string' || !command) return null
@@ -34,25 +40,79 @@ function CommandCard({ command, label }) {
     }
   }
 
-  return <section className="verification-command-card" aria-labelledby={titleId}>
-    <div className="verification-code-toolbar"><div className="verification-code-title"><Terminal size={15} aria-hidden="true" /><span id={titleId}>{label}</span><span className="verification-code-language">{language === 'python' ? 'Python' : 'Shell'}</span></div>
-      <button type="button" className="verification-code-action" onClick={copyOriginal}>
-        {copyStatus === '已复制原始命令' ? <Check size={14} aria-hidden="true" /> : <Copy size={14} aria-hidden="true" />}复制原始命令
-      </button>
-    </div>
-    {preview.extracted && <div className="verification-code-options" role="group" aria-label="验证命令显示方式">
-      <button type="button" aria-pressed={!showOriginal} onClick={() => { setShowOriginal(false); setExpanded(false) }}>脚本预览</button>
-      <button type="button" aria-pressed={showOriginal} onClick={() => { setShowOriginal(true); setExpanded(false) }}>原始命令</button>
-    </div>}
-    <div id={regionId} className={`verification-code-scroll${expanded ? ' is-expanded' : ''}`}>
-      {code.length <= 20000 ? <Suspense fallback={<PlainCode code={code} label={codeLabel} />}>
-        <HighlightedCode code={code} language={language} label={codeLabel} />
-      </Suspense> : <PlainCode code={code} label={codeLabel} />}
-    </div>
-    {(longCode || copyStatus) && <div className="verification-code-footer"><span role="status">{copyStatus}</span>
-      {longCode && <button type="button" className="verification-code-action" aria-expanded={expanded} aria-controls={regionId} onClick={() => setExpanded(!expanded)}>
-        {expanded ? <ChevronUp size={14} aria-hidden="true" /> : <ChevronDown size={14} aria-hidden="true" />}{expanded ? '收起代码' : '展开全部'}
-      </button>}
-    </div>}
-  </section>
+  return (
+    <section className="verification-command-card" aria-labelledby={titleId}>
+      <div className="verification-code-toolbar">
+        <div className="verification-code-title">
+          <Terminal size={15} aria-hidden="true" />
+          <span id={titleId}>{label}</span>
+          <span className="verification-code-language">
+            {language === 'python' ? 'Python' : 'Shell'}
+          </span>
+        </div>
+        <button type="button" className="verification-code-action" onClick={copyOriginal}>
+          {copyStatus === '已复制原始命令' ? (
+            <Check size={14} aria-hidden="true" />
+          ) : (
+            <Copy size={14} aria-hidden="true" />
+          )}
+          复制原始命令
+        </button>
+      </div>
+      {preview.extracted && (
+        <div className="verification-code-options" role="group" aria-label="验证命令显示方式">
+          <button
+            type="button"
+            aria-pressed={!showOriginal}
+            onClick={() => {
+              setShowOriginal(false)
+              setExpanded(false)
+            }}
+          >
+            脚本预览
+          </button>
+          <button
+            type="button"
+            aria-pressed={showOriginal}
+            onClick={() => {
+              setShowOriginal(true)
+              setExpanded(false)
+            }}
+          >
+            原始命令
+          </button>
+        </div>
+      )}
+      <div id={regionId} className={`verification-code-scroll${expanded ? ' is-expanded' : ''}`}>
+        {code.length <= 20000 ? (
+          <Suspense fallback={<PlainCode code={code} label={codeLabel} />}>
+            <HighlightedCode code={code} language={language} label={codeLabel} />
+          </Suspense>
+        ) : (
+          <PlainCode code={code} label={codeLabel} />
+        )}
+      </div>
+      {(longCode || copyStatus) && (
+        <div className="verification-code-footer">
+          <span role="status">{copyStatus}</span>
+          {longCode && (
+            <button
+              type="button"
+              className="verification-code-action"
+              aria-expanded={expanded}
+              aria-controls={regionId}
+              onClick={() => setExpanded(!expanded)}
+            >
+              {expanded ? (
+                <ChevronUp size={14} aria-hidden="true" />
+              ) : (
+                <ChevronDown size={14} aria-hidden="true" />
+              )}
+              {expanded ? '收起代码' : '展开全部'}
+            </button>
+          )}
+        </div>
+      )}
+    </section>
+  )
 }

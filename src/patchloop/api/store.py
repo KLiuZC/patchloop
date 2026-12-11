@@ -7,8 +7,19 @@ from datetime import datetime, timezone
 from pathlib import Path
 from uuid import UUID, uuid4
 
-from .models import (ReviewHistory, ReviewRecord, ReviewResponse, ReviewState, ReviewSubmission,
-                     TaskCursor, TaskPage, TaskRecord, TaskStatus, TaskSummary, utc_timestamp)
+from .models import (
+    ReviewHistory,
+    ReviewRecord,
+    ReviewResponse,
+    ReviewState,
+    ReviewSubmission,
+    TaskCursor,
+    TaskPage,
+    TaskRecord,
+    TaskStatus,
+    TaskSummary,
+    utc_timestamp,
+)
 from .review import ReviewConflict, ReviewNotFound, review_state
 
 
@@ -56,27 +67,43 @@ class TaskStore:
             """)
             if version < 2:
                 for definition in (
-                    "execution_json TEXT", "result_json TEXT", "artifacts_dir TEXT",
-                    "started_at TEXT", "finished_at TEXT", "error TEXT NOT NULL DEFAULT ''",
+                    "execution_json TEXT",
+                    "result_json TEXT",
+                    "artifacts_dir TEXT",
+                    "started_at TEXT",
+                    "finished_at TEXT",
+                    "error TEXT NOT NULL DEFAULT ''",
                     "validation_status TEXT NOT NULL DEFAULT 'not_run'",
                 ):
                     connection.execute(f"ALTER TABLE tasks ADD COLUMN {definition}")
             if version < 3:
                 columns = {row[1] for row in connection.execute("PRAGMA table_info(tasks)")}
                 if "cleanup_pending" not in columns:
-                    connection.execute("ALTER TABLE tasks ADD COLUMN cleanup_pending INTEGER NOT NULL DEFAULT 0")
-                connection.execute("UPDATE tasks SET cleanup_pending = 1 WHERE status = 'running' OR artifacts_dir IS NOT NULL")
+                    connection.execute(
+                        "ALTER TABLE tasks ADD COLUMN cleanup_pending INTEGER NOT NULL DEFAULT 0"
+                    )
+                connection.execute(
+                    "UPDATE tasks SET cleanup_pending = 1 WHERE status = 'running' OR artifacts_dir IS NOT NULL"
+                )
                 connection.execute("PRAGMA user_version=3")
             if version < 4:
                 # A fixed UTC representation makes text ordering match chronological
                 # ordering, including timestamps with zero fractional seconds.
                 rows = connection.execute("SELECT task_id, created_at FROM tasks").fetchall()
-                connection.executemany("UPDATE tasks SET created_at = ? WHERE task_id = ?", [
-                    (utc_timestamp(datetime.fromisoformat(row["created_at"])), row["task_id"]) for row in rows
-                ])
+                connection.executemany(
+                    "UPDATE tasks SET created_at = ? WHERE task_id = ?",
+                    [
+                        (utc_timestamp(datetime.fromisoformat(row["created_at"])), row["task_id"])
+                        for row in rows
+                    ],
+                )
                 connection.execute("PRAGMA user_version=4")
-            connection.execute("CREATE INDEX IF NOT EXISTS tasks_created_order ON tasks(created_at DESC, task_id DESC)")
-            connection.execute("CREATE INDEX IF NOT EXISTS tasks_status_created_order ON tasks(status, created_at DESC, task_id DESC)")
+            connection.execute(
+                "CREATE INDEX IF NOT EXISTS tasks_created_order ON tasks(created_at DESC, task_id DESC)"
+            )
+            connection.execute(
+                "CREATE INDEX IF NOT EXISTS tasks_status_created_order ON tasks(status, created_at DESC, task_id DESC)"
+            )
             connection.execute("""
                 CREATE TABLE IF NOT EXISTS task_reviews (
                     review_id TEXT PRIMARY KEY,
@@ -153,7 +180,8 @@ class TaskStore:
 
     @staticmethod
     def _insert(connection, record: TaskRecord) -> None:
-        connection.execute("""
+        connection.execute(
+            """
             INSERT INTO tasks (
                 task_id, repo_path, workdir, base_sha, goal, verification_command,
                 status, created_at, updated_at, execution_json, path_policy_json, source_json
@@ -161,17 +189,28 @@ class TaskStore:
                 :task_id, :repo_path, :workdir, :base_sha, :goal, :verification_command,
                 :status, :created_at, :updated_at, :execution_json, :path_policy_json, :source_json
             )
-        """, {**record.model_dump(mode="json"), "created_at": utc_timestamp(record.created_at),
-              "execution_json": record.execution.model_dump_json() if record.execution else None,
-              "path_policy_json": record.path_policy.model_dump_json() if record.path_policy else None,
-              "source_json": record.source.model_dump_json() if record.source else None})
+        """,
+            {
+                **record.model_dump(mode="json"),
+                "created_at": utc_timestamp(record.created_at),
+                "execution_json": record.execution.model_dump_json() if record.execution else None,
+                "path_policy_json": record.path_policy.model_dump_json()
+                if record.path_policy
+                else None,
+                "source_json": record.source.model_dump_json() if record.source else None,
+            },
+        )
 
     def get(self, task_id: UUID) -> TaskRecord | None:
         with self._connection() as connection:
-            row = connection.execute("SELECT * FROM tasks WHERE task_id = ?", (str(task_id),)).fetchone()
+            row = connection.execute(
+                "SELECT * FROM tasks WHERE task_id = ?", (str(task_id),)
+            ).fetchone()
         return self._decode(row) if row is not None else None
 
-    def list_tasks(self, *, limit: int = 20, status: TaskStatus | None = None, cursor: str | None = None) -> TaskPage:
+    def list_tasks(
+        self, *, limit: int = 20, status: TaskStatus | None = None, cursor: str | None = None
+    ) -> TaskPage:
         if not 1 <= limit <= 100:
             raise ValueError("limit must be between 1 and 100")
         where = []
@@ -183,12 +222,16 @@ class TaskStore:
             try:
                 if not 1 <= len(cursor) <= 512:
                     raise ValueError("invalid cursor length")
-                decoded = base64.b64decode(cursor + "=" * (-len(cursor) % 4), altchars=b"-_", validate=True)
+                decoded = base64.b64decode(
+                    cursor + "=" * (-len(cursor) % 4), altchars=b"-_", validate=True
+                )
                 position = TaskCursor.model_validate_json(decoded)
             except (ValueError, binascii.Error) as exc:
                 raise InvalidTaskCursor("invalid task cursor") from exc
             if position.status != status:
-                raise InvalidTaskCursor("cursor belongs to a different status filter; restart from the first page")
+                raise InvalidTaskCursor(
+                    "cursor belongs to a different status filter; restart from the first page"
+                )
             where.append("(created_at < ? OR (created_at = ? AND task_id < ?))")
             parameters.extend((position.created_at, position.created_at, str(position.task_id)))
         sql = """
@@ -206,9 +249,15 @@ class TaskStore:
         next_cursor = None
         if more:
             last = rows[-1]
-            position = TaskCursor(created_at=last["created_at"], task_id=last["task_id"], status=status)
-            next_cursor = base64.urlsafe_b64encode(position.model_dump_json().encode()).decode().rstrip("=")
-        return TaskPage(items=[TaskSummary.model_validate(dict(row)) for row in rows], next_cursor=next_cursor)
+            position = TaskCursor(
+                created_at=last["created_at"], task_id=last["task_id"], status=status
+            )
+            next_cursor = (
+                base64.urlsafe_b64encode(position.model_dump_json().encode()).decode().rstrip("=")
+            )
+        return TaskPage(
+            items=[TaskSummary.model_validate(dict(row)) for row in rows], next_cursor=next_cursor
+        )
 
     @staticmethod
     def _decode(row) -> TaskRecord:
@@ -226,49 +275,85 @@ class TaskStore:
         """Atomically move one runnable request from queued to running."""
         with self._connection() as connection:
             connection.execute("BEGIN IMMEDIATE")
-            if connection.execute("SELECT 1 FROM tasks WHERE cleanup_pending = 1 LIMIT 1").fetchone():
+            if connection.execute(
+                "SELECT 1 FROM tasks WHERE cleanup_pending = 1 LIMIT 1"
+            ).fetchone():
                 return None
-            row = connection.execute("""
+            row = connection.execute(
+                """
                 SELECT * FROM tasks WHERE status = 'queued' AND execution_json IS NOT NULL
                 AND (? IS NULL OR task_id = ?) ORDER BY created_at, task_id LIMIT 1
-            """, (str(task_id) if task_id else None,) * 2).fetchone()
+            """,
+                (str(task_id) if task_id else None,) * 2,
+            ).fetchone()
             if row is None:
                 return None
             now = datetime.now(timezone.utc).isoformat()
             artifacts_dir = str(artifacts_root.resolve() / row["task_id"])
-            connection.execute("""
+            connection.execute(
+                """
                 UPDATE tasks SET status = 'running', started_at = ?, updated_at = ?, artifacts_dir = ?, cleanup_pending = 1
                 WHERE task_id = ? AND status = 'queued'
-            """, (now, now, artifacts_dir, row["task_id"]))
-            claimed = connection.execute("SELECT * FROM tasks WHERE task_id = ?", (row["task_id"],)).fetchone()
+            """,
+                (now, now, artifacts_dir, row["task_id"]),
+            )
+            claimed = connection.execute(
+                "SELECT * FROM tasks WHERE task_id = ?", (row["task_id"],)
+            ).fetchone()
             return self._decode(claimed)
 
-    def finish(self, task_id: UUID, *, status: str, validation_status: str, error: str = "", result: dict | None = None) -> None:
+    def finish(
+        self,
+        task_id: UUID,
+        *,
+        status: str,
+        validation_status: str,
+        error: str = "",
+        result: dict | None = None,
+    ) -> None:
         if status not in ("completed", "interrupted", "error"):
             raise ValueError("finish requires a terminal status")
         if validation_status not in ("not_run", "passed", "failed", "inconclusive"):
             raise ValueError("invalid validation status")
         now = datetime.now(timezone.utc).isoformat()
         with self._connection() as connection:
-            changed = connection.execute("""
+            changed = connection.execute(
+                """
                 UPDATE tasks SET status = ?, validation_status = ?, error = ?, result_json = ?,
                     finished_at = ?, updated_at = ? WHERE task_id = ? AND status = 'running'
-            """, (status, validation_status, error, json.dumps(result, ensure_ascii=False) if result else None,
-                  now, now, str(task_id)))
+            """,
+                (
+                    status,
+                    validation_status,
+                    error,
+                    json.dumps(result, ensure_ascii=False) if result else None,
+                    now,
+                    now,
+                    str(task_id),
+                ),
+            )
             if changed.rowcount != 1:
                 raise RuntimeError("task is no longer running; result was not written")
 
     def running(self) -> list[TaskRecord]:
         with self._connection() as connection:
-            return [self._decode(row) for row in connection.execute("SELECT * FROM tasks WHERE status = 'running'")]
+            return [
+                self._decode(row)
+                for row in connection.execute("SELECT * FROM tasks WHERE status = 'running'")
+            ]
 
     def pending_cleanup(self) -> list[TaskRecord]:
         with self._connection() as connection:
-            return [self._decode(row) for row in connection.execute("SELECT * FROM tasks WHERE cleanup_pending = 1")]
+            return [
+                self._decode(row)
+                for row in connection.execute("SELECT * FROM tasks WHERE cleanup_pending = 1")
+            ]
 
     def mark_clean(self, task_id: UUID) -> None:
         with self._connection() as connection:
-            connection.execute("UPDATE tasks SET cleanup_pending = 0 WHERE task_id = ?", (str(task_id),))
+            connection.execute(
+                "UPDATE tasks SET cleanup_pending = 0 WHERE task_id = ?", (str(task_id),)
+            )
 
     @staticmethod
     def _decode_review(row) -> ReviewRecord:
@@ -277,11 +362,14 @@ class TaskStore:
         return ReviewRecord.model_validate(value)
 
     def _review_context(self, connection, task_id: UUID) -> tuple[TaskRecord, ReviewRecord | None]:
-        row = connection.execute("SELECT * FROM tasks WHERE task_id = ?", (str(task_id),)).fetchone()
+        row = connection.execute(
+            "SELECT * FROM tasks WHERE task_id = ?", (str(task_id),)
+        ).fetchone()
         if row is None:
             raise ReviewNotFound("Task not found")
         latest = connection.execute(
-            "SELECT * FROM task_reviews WHERE task_id = ? ORDER BY revision DESC LIMIT 1", (str(task_id),),
+            "SELECT * FROM task_reviews WHERE task_id = ? ORDER BY revision DESC LIMIT 1",
+            (str(task_id),),
         ).fetchone()
         return self._decode(row), self._decode_review(latest) if latest else None
 
@@ -296,7 +384,8 @@ class TaskStore:
             connection.execute("BEGIN")
             self._review_context(connection, task_id)
             rows = connection.execute(
-                "SELECT * FROM task_reviews WHERE task_id = ? ORDER BY revision", (str(task_id),),
+                "SELECT * FROM task_reviews WHERE task_id = ? ORDER BY revision",
+                (str(task_id),),
             ).fetchall()
             return ReviewHistory(task_id=task_id, items=[self._decode_review(row) for row in rows])
 
@@ -310,16 +399,24 @@ class TaskStore:
             ).fetchone()
             if existing:
                 record = self._decode_review(existing)
-                if (record.revision != submission.expected_revision + 1 or record.decision != submission.decision
-                        or record.comment != submission.comment or record.evidence != submission.evidence):
+                if (
+                    record.revision != submission.expected_revision + 1
+                    or record.decision != submission.decision
+                    or record.comment != submission.comment
+                    or record.evidence != submission.evidence
+                ):
                     raise ReviewConflict("request_id was already used for a different review")
-                return ReviewResponse(review=record, current=review_state(task, latest), replayed=True)
+                return ReviewResponse(
+                    review=record, current=review_state(task, latest), replayed=True
+                )
 
             state = review_state(task, latest)
             if submission.expected_revision != state.revision:
                 raise ReviewConflict("review changed; reload the current review before submitting")
             if state.evidence is None or submission.evidence != state.evidence:
-                raise ReviewConflict("repair evidence changed or is unavailable; reload before reviewing")
+                raise ReviewConflict(
+                    "repair evidence changed or is unavailable; reload before reviewing"
+                )
             if not (state.can_accept if submission.decision == "accepted" else state.can_reject):
                 raise ReviewConflict(state.reason or "review is not allowed for this task")
             # Recheck immediately before saving; later delivery must check again.
@@ -327,14 +424,30 @@ class TaskStore:
             if verified.evidence != state.evidence:
                 raise ReviewConflict("repair evidence changed while submitting the review")
             record = ReviewRecord(
-                review_id=uuid4(), task_id=task_id, revision=state.revision + 1,
-                request_id=submission.request_id, decision=submission.decision, comment=submission.comment,
-                evidence=state.evidence, created_at=datetime.now(timezone.utc),
+                review_id=uuid4(),
+                task_id=task_id,
+                revision=state.revision + 1,
+                request_id=submission.request_id,
+                decision=submission.decision,
+                comment=submission.comment,
+                evidence=state.evidence,
+                created_at=datetime.now(timezone.utc),
             )
-            connection.execute("""
+            connection.execute(
+                """
                 INSERT INTO task_reviews
                     (review_id, task_id, revision, request_id, decision, comment, evidence_json, created_at)
                 VALUES (?, ?, ?, ?, ?, ?, ?, ?)
-            """, (str(record.review_id), str(task_id), record.revision, str(record.request_id), record.decision,
-                  record.comment, record.evidence.model_dump_json(), utc_timestamp(record.created_at)))
+            """,
+                (
+                    str(record.review_id),
+                    str(task_id),
+                    record.revision,
+                    str(record.request_id),
+                    record.decision,
+                    record.comment,
+                    record.evidence.model_dump_json(),
+                    utc_timestamp(record.created_at),
+                ),
+            )
             return ReviewResponse(review=record, current=review_state(task, record), replayed=False)

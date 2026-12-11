@@ -12,12 +12,16 @@ export function readPendingPublication(id) {
     if (!validPublicationSubmission(request)) throw new Error()
     return { request, error: '' }
   } catch {
-    return { request: null, error: '无法读取待确认的发布请求，请恢复浏览器存储后刷新，并核对已有发布记录。' }
+    return {
+      request: null,
+      error: '无法读取待确认的发布请求，请恢复浏览器存储后刷新，并核对已有发布记录。',
+    }
   }
 }
 
 export function savePendingPublication(id, request) {
-  if (!validPublicationSubmission(request)) throw new ApiError('发布请求无效，请重新检查方案。', 422)
+  if (!validPublicationSubmission(request))
+    throw new ApiError('发布请求无效，请重新检查方案。', 422)
   const value = JSON.stringify(request)
   try {
     sessionStorage.setItem(pendingKey(id), value)
@@ -30,18 +34,33 @@ export function savePendingPublication(id, request) {
 export function clearPendingPublication(id, requestId) {
   const saved = readPendingPublication(id)
   if (saved.request?.request_id !== requestId) return
-  try { sessionStorage.removeItem(pendingKey(id)) } catch { /* Server records still allow reconciliation. */ }
+  try {
+    sessionStorage.removeItem(pendingKey(id))
+  } catch {
+    /* Server records still allow reconciliation. */
+  }
 }
 
 export function readPublicationForm(id, branch = '') {
   try {
     const value = JSON.parse(sessionStorage.getItem(formKey(id)))
-    if (value && ['base_branch', 'title', 'body'].every((key) => typeof value[key] === 'string')
-      && typeof value.draft === 'boolean' && typeof value.initialized === 'boolean') return value
-  } catch { /* A draft can still be edited without storage. Publishing cannot. */ }
+    if (
+      value &&
+      ['base_branch', 'title', 'body'].every((key) => typeof value[key] === 'string') &&
+      typeof value.draft === 'boolean' &&
+      typeof value.initialized === 'boolean'
+    )
+      return value
+  } catch {
+    /* A draft can still be edited without storage. Publishing cannot. */
+  }
   return { base_branch: branch, title: '', body: '', draft: true, initialized: false }
 }
 
 export function savePublicationForm(id, value) {
-  try { sessionStorage.setItem(formKey(id), JSON.stringify(value)) } catch { /* Retain the on-screen draft. */ }
+  try {
+    sessionStorage.setItem(formKey(id), JSON.stringify(value))
+  } catch {
+    /* Retain the on-screen draft. */
+  }
 }

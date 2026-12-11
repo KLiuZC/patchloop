@@ -8,13 +8,15 @@ from patchloop.eval import InstanceResult, image_name, read_id_file, summarize, 
 
 
 def test_image_name_prefers_dataset_field():
-    assert image_name({"instance_id": "x__y-1", "image": "swebench/sweb.eval.x86_64.x_1776_y-1:latest"}) == (
-        "swebench/sweb.eval.x86_64.x_1776_y-1:latest"
-    )
+    assert image_name(
+        {"instance_id": "x__y-1", "image": "swebench/sweb.eval.x86_64.x_1776_y-1:latest"}
+    ) == ("swebench/sweb.eval.x86_64.x_1776_y-1:latest")
 
 
 def test_image_name_adds_tag_and_falls_back_to_convention():
-    assert image_name({"instance_id": "x__y-1", "image": "swebench/sweb.eval.x86_64.x_1776_y-1"}).endswith(":latest")
+    assert image_name(
+        {"instance_id": "x__y-1", "image": "swebench/sweb.eval.x86_64.x_1776_y-1"}
+    ).endswith(":latest")
     assert image_name({"instance_id": "pytest-dev__pytest-7205"}) == (
         "swebench/sweb.eval.x86_64.pytest-dev_1776_pytest-7205:latest"
     )
@@ -53,8 +55,12 @@ def test_summarize_counts_resolved_and_cost():
 
 
 def evaluation_llm():
-    return SimpleNamespace(provider="fake", model="fake", temperature=None,
-                           client=SimpleNamespace(timeout=120.0, max_retries=3))
+    return SimpleNamespace(
+        provider="fake",
+        model="fake",
+        temperature=None,
+        client=SimpleNamespace(timeout=120.0, max_retries=3),
+    )
 
 
 def test_eval_records_config_forwards_flag_and_resumes_consistently(tmp_path, monkeypatch):
@@ -62,12 +68,21 @@ def test_eval_records_config_forwards_flag_and_resumes_consistently(tmp_path, mo
 
     def solve(instance, *args, **kwargs):
         seen.append((kwargs["budget_reminders"], kwargs["explicit_finish"]))
-        return InstanceResult(instance["instance_id"], "agent", turns=40, budget_reminders_sent=2), ""
+        return InstanceResult(
+            instance["instance_id"], "agent", turns=40, budget_reminders_sent=2
+        ), ""
 
     monkeypatch.setattr(evaluation, "solve", solve)
     instances = [{"instance_id": "x__y-1", "problem_statement": "problem", "patch": "hidden-gold"}]
-    kwargs = dict(instances=instances, llm=evaluation_llm(), run_id="r", out_dir=tmp_path,
-                  budget_reminders=True, explicit_finish=True, judge=False)
+    kwargs = dict(
+        instances=instances,
+        llm=evaluation_llm(),
+        run_id="r",
+        out_dir=tmp_path,
+        budget_reminders=True,
+        explicit_finish=True,
+        judge=False,
+    )
     summary = evaluation.evaluate(**kwargs)
     assert seen == [(True, True)]
     assert summary["budget_reminders"] is True
@@ -89,7 +104,9 @@ def test_eval_records_config_forwards_flag_and_resumes_consistently(tmp_path, mo
     with pytest.raises(ValueError, match="new --run-id"):
         evaluation.evaluate(**{**kwargs, "explicit_finish": False})
     with pytest.raises(ValueError, match="new --run-id"):
-        evaluation.evaluate(**{**kwargs, "instances": [{**instances[0], "problem_statement": "different"}]})
+        evaluation.evaluate(
+            **{**kwargs, "instances": [{**instances[0], "problem_statement": "different"}]}
+        )
     assert seen == [(True, True)]
 
 
@@ -100,20 +117,24 @@ def test_run_config_rejects_changed_source_and_legacy_results(tmp_path):
         evaluation._save_run_config(tmp_path, {**config, "source_sha256": {"loop.py": "edited"}})
     legacy = tmp_path / "legacy"
     legacy.mkdir()
-    (legacy / "predictions.jsonl").write_text('{}\n')
+    (legacy / "predictions.jsonl").write_text("{}\n")
     with pytest.raises(ValueError, match="legacy results"):
         evaluation._save_run_config(legacy, config)
 
 
 def test_single_shot_rejects_reminders_before_starting(tmp_path):
     with pytest.raises(ValueError, match="requires --mode agent"):
-        evaluation.evaluate([], evaluation_llm(), "r", tmp_path, mode="single-shot", budget_reminders=True)
+        evaluation.evaluate(
+            [], evaluation_llm(), "r", tmp_path, mode="single-shot", budget_reminders=True
+        )
     assert not list(tmp_path.iterdir())
 
 
 def test_single_shot_rejects_explicit_finish_before_starting(tmp_path):
     with pytest.raises(ValueError, match="--explicit-finish requires --mode agent"):
-        evaluation.evaluate([], evaluation_llm(), "r", tmp_path, mode="single-shot", explicit_finish=True)
+        evaluation.evaluate(
+            [], evaluation_llm(), "r", tmp_path, mode="single-shot", explicit_finish=True
+        )
     assert not list(tmp_path.iterdir())
 
 
@@ -131,16 +152,32 @@ def test_solve_passes_reminders_to_loop_and_records_count(tmp_path, monkeypatch)
     def loop(*args, **kwargs):
         assert kwargs["budget_reminders"] is True
         assert kwargs["explicit_finish"] is True
-        return SimpleNamespace(patch="diff\n", turns=22, finished=True, budget_reminders_sent=1,
-                               prompt_tokens=100, cached_tokens=50, completion_tokens=10,
-                               stop_reason="finish", final_message="Fixed issue")
+        return SimpleNamespace(
+            patch="diff\n",
+            turns=22,
+            finished=True,
+            budget_reminders_sent=1,
+            prompt_tokens=100,
+            cached_tokens=50,
+            completion_tokens=10,
+            stop_reason="finish",
+            final_message="Fixed issue",
+        )
 
     monkeypatch.setattr(evaluation, "solver_runner", Runner)
     monkeypatch.setattr(evaluation, "inspect_image", lambda *a: {"id": "pinned"})
     monkeypatch.setattr(evaluation, "prepare_swebench_environment", lambda *a: None)
     monkeypatch.setattr(evaluation, "run", loop)
-    result, patch = evaluation.solve({"instance_id": "x__y-1", "repo": "x/y", "problem_statement": "bug"},
-                                     evaluation_llm(), "agent", 40, 180, tmp_path, budget_reminders=True, explicit_finish=True)
+    result, patch = evaluation.solve(
+        {"instance_id": "x__y-1", "repo": "x/y", "problem_statement": "bug"},
+        evaluation_llm(),
+        "agent",
+        40,
+        180,
+        tmp_path,
+        budget_reminders=True,
+        explicit_finish=True,
+    )
     assert not result.error and result.budget_reminders_sent == 1 and patch == "diff\n"
     assert result.stop_reason == "finish" and result.final_message == "Fixed issue"
 
@@ -148,13 +185,22 @@ def test_solve_passes_reminders_to_loop_and_records_count(tmp_path, monkeypatch)
 @pytest.mark.parametrize("policy", ["off", "audit", "enforce"])
 def test_eval_records_policy_and_rejects_mixed_modes(tmp_path, monkeypatch, policy):
     seen = []
+
     def solve(instance, *args, **kwargs):
         seen.append(kwargs["command_policy"])
-        return InstanceResult(instance["instance_id"], "agent", command_policy_counts={"checked": 2, "blocked": 1}), ""
+        return InstanceResult(
+            instance["instance_id"], "agent", command_policy_counts={"checked": 2, "blocked": 1}
+        ), ""
 
     monkeypatch.setattr(evaluation, "solve", solve)
-    arguments = dict(instances=[{"instance_id": "x-1", "repo": "pydata/xarray"}], llm=evaluation_llm(),
-                     run_id="policy", out_dir=tmp_path, judge=False, command_policy=policy)
+    arguments = dict(
+        instances=[{"instance_id": "x-1", "repo": "pydata/xarray"}],
+        llm=evaluation_llm(),
+        run_id="policy",
+        out_dir=tmp_path,
+        judge=False,
+        command_policy=policy,
+    )
     summary = evaluation.evaluate(**arguments)
     assert seen == [policy] and summary["command_policy"] == policy
     assert summary["command_policy_counts"]["blocked"] == 1
@@ -166,14 +212,19 @@ def test_eval_records_policy_and_rejects_mixed_modes(tmp_path, monkeypatch, poli
     evaluation.evaluate(**arguments)
     assert seen == [policy]
     with pytest.raises(ValueError, match="new --run-id"):
-        evaluation.evaluate(**{**arguments, "command_policy": "audit" if policy != "audit" else "enforce"})
+        evaluation.evaluate(
+            **{**arguments, "command_policy": "audit" if policy != "audit" else "enforce"}
+        )
     import patchloop.command_runtime as runtime
+
     monkeypatch.setattr(runtime, "PROFILE_VERSION", "changed-profile")
     with pytest.raises(ValueError, match="new --run-id"):
         evaluation.evaluate(**arguments)
 
 
-@pytest.mark.parametrize("policy,mode", [("typo", "agent"), ("audit", "single-shot"), ("enforce", "single-shot")])
+@pytest.mark.parametrize(
+    "policy,mode", [("typo", "agent"), ("audit", "single-shot"), ("enforce", "single-shot")]
+)
 def test_invalid_policy_is_rejected_before_eval_artifacts(tmp_path, policy, mode):
     output = tmp_path / "not-created"
     with pytest.raises(ValueError, match="command-policy"):

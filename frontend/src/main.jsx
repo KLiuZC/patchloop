@@ -10,5 +10,13 @@ import './styles.css'
 const queryClient = createQueryClient()
 
 createRoot(document.getElementById('root')).render(
-  <StrictMode><QueryClientProvider client={queryClient}><MotionConfig reducedMotion="user"><BrowserRouter><App /></BrowserRouter></MotionConfig></QueryClientProvider></StrictMode>,
+  <StrictMode>
+    <QueryClientProvider client={queryClient}>
+      <MotionConfig reducedMotion="user">
+        <BrowserRouter>
+          <App />
+        </BrowserRouter>
+      </MotionConfig>
+    </QueryClientProvider>
+  </StrictMode>,
 )

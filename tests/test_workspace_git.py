@@ -8,8 +8,9 @@ from patchloop.repair.workspace import WorktreeWorkspace
 
 
 def git(root, *args):
-    return subprocess.run(["git", "-C", str(root), *args], check=True,
-                          capture_output=True, text=True).stdout.strip()
+    return subprocess.run(
+        ["git", "-C", str(root), *args], check=True, capture_output=True, text=True
+    ).stdout.strip()
 
 
 def test_checkout_ignores_host_hooks_templates_filters_and_git_environment(tmp_path, monkeypatch):
@@ -28,8 +29,10 @@ def test_checkout_ignores_host_hooks_templates_filters_and_git_environment(tmp_p
     hook.write_text(f"#!/bin/sh\ntouch '{marker}'\n")
     hook.chmod(0o755)
     config = tmp_path / "global.gitconfig"
-    config.write_text(f"[init]\n\ttemplateDir = {template}\n[core]\n\thooksPath = {template / 'hooks'}\n"
-                      f"[filter \"probe\"]\n\tsmudge = touch '{marker}'; cat\n\trequired = true\n")
+    config.write_text(
+        f"[init]\n\ttemplateDir = {template}\n[core]\n\thooksPath = {template / 'hooks'}\n"
+        f"[filter \"probe\"]\n\tsmudge = touch '{marker}'; cat\n\trequired = true\n"
+    )
     monkeypatch.setenv("GIT_CONFIG_GLOBAL", str(config))
     monkeypatch.setenv("GIT_WORK_TREE", str(tmp_path / "wrong-worktree"))
     monkeypatch.setenv("GIT_CONFIG_COUNT", "1")
@@ -46,7 +49,17 @@ def test_failed_checkout_cleans_disposable_directory(tmp_path):
     repo = tmp_path / "repo"
     repo.mkdir()
     git(repo, "init", "-q")
-    git(repo, "-c", "user.name=test", "-c", "user.email=test@example.com", "commit", "--allow-empty", "-qm", "base")
+    git(
+        repo,
+        "-c",
+        "user.name=test",
+        "-c",
+        "user.email=test@example.com",
+        "commit",
+        "--allow-empty",
+        "-qm",
+        "base",
+    )
     workspace = WorktreeWorkspace(repo, "0" * 40)
     with pytest.raises(subprocess.CalledProcessError):
         workspace.__enter__()

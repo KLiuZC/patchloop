@@ -8,9 +8,20 @@ it('downloads the displayed patch without fetching a potentially changed artifac
   const user = userEvent.setup()
   let bytes
   const OriginalBlob = globalThis.Blob
-  vi.stubGlobal('Blob', class extends OriginalBlob { constructor(parts, options) { super(parts, options); bytes = parts } })
+  vi.stubGlobal(
+    'Blob',
+    class extends OriginalBlob {
+      constructor(parts, options) {
+        super(parts, options)
+        bytes = parts
+      }
+    },
+  )
   const makeUrl = vi.fn(() => 'blob:checked-patch')
-  vi.stubGlobal('URL', Object.assign(class extends URL {}, { createObjectURL: makeUrl, revokeObjectURL: vi.fn() }))
+  vi.stubGlobal(
+    'URL',
+    Object.assign(class extends URL {}, { createObjectURL: makeUrl, revokeObjectURL: vi.fn() }),
+  )
   const fetch = vi.fn()
   vi.stubGlobal('fetch', fetch)
   const clicked = vi.spyOn(HTMLAnchorElement.prototype, 'click').mockImplementation(function () {

@@ -14,7 +14,9 @@ export default function NewTask() {
   const mounted = useRef(true)
   useEffect(() => {
     mounted.current = true
-    return () => { mounted.current = false }
+    return () => {
+      mounted.current = false
+    }
   }, [])
   const mutation = useMutation({ mutationFn: createTask, networkMode: 'always', retry: false })
   const queryClient = useQueryClient()
@@ -28,15 +30,25 @@ export default function NewTask() {
   }
 
   function input(name, extra = {}) {
-    return { id: `task-${name}`, name, value: form[name],
+    return {
+      id: `task-${name}`,
+      name,
+      value: form[name],
       onChange: (event) => change(name, event.target.value),
       onBlur: () => setErrors((current) => ({ ...current, [name]: validateTaskForm(form)[name] })),
-      'aria-invalid': Boolean(errors[name]), 'aria-describedby': `task-${name}-hint`, ...extra }
+      'aria-invalid': Boolean(errors[name]),
+      'aria-describedby': `task-${name}-hint`,
+      ...extra,
+    }
   }
 
   function fillExample() {
-    setForm({ ...defaultForm, repo_path: 'examples/toy_repo',
-      goal: '支持版本号字符串的 v 前缀，不改变现有行为。不要修改 tests/ 目录。', max_model_calls: '10' })
+    setForm({
+      ...defaultForm,
+      repo_path: 'examples/toy_repo',
+      goal: '支持版本号字符串的 v 前缀，不改变现有行为。不要修改 tests/ 目录。',
+      max_model_calls: '10',
+    })
     setErrors({})
     mutation.reset()
   }
@@ -66,20 +78,106 @@ export default function NewTask() {
     }
   }
 
-  return <div className="page new-task-page">
-    <Link className="back-link" to="/tasks"><ArrowLeft size={15} />返回任务列表</Link>
-    <div className="page-heading"><div><span className="eyebrow">A NEW REPAIR</span><h1 id="page-title" tabIndex={-1}>描述问题，开始修复</h1><p>配置仓库、修复要求和验证命令。</p></div></div>
-    <form onSubmit={submit} noValidate className="create-form">
-      <fieldset disabled={mutation.isPending}>
-        <section className="form-section"><div className="section-heading"><span className="step-number">01</span><div><h2>修复什么</h2><p>任务会固定在提交时的 Git 版本。</p></div><button className="button button-quiet button-small example-button" type="button" onClick={fillExample}><FlaskConical size={14} />填入示例</button></div>
-          <Field name="repo_path" label="仓库目录" hint="运行服务的电脑上的 Git 仓库路径，也支持相对于服务启动目录的路径。" error={errors.repo_path}><input {...input('repo_path', { placeholder: '例如 examples/toy_repo', maxLength: 4096, spellCheck: false, autoComplete: 'off' })} /></Field>
-          <Field name="goal" label="修复要求" hint="写清出现的问题、预期行为，以及需要保留的约束。" error={errors.goal}><textarea {...input('goal', { rows: 5, maxLength: 20000, placeholder: '例如：版本号解析不支持 v 前缀。请修复这个问题，保持已有行为，不修改测试。' })} /></Field>
-          <Field name="verification_command" label="验证命令" hint="在干净基线和候选补丁上分别执行，用于确认问题是否被修复。" error={errors.verification_command}><input className="mono-input" {...input('verification_command', { maxLength: 20000, spellCheck: false })} /></Field>
-        </section>
-        <TaskConfiguration form={form} errors={errors} input={input} change={change} disabled={mutation.isPending} />
-      </fieldset>
-      {mutation.isError && <ErrorNotice error={mutation.error}><Link to="/tasks">查看任务列表</Link>，核对是否已经创建成功。</ErrorNotice>}
-      <div className="form-actions"><p>任务提交后，可以在详情页跟踪进度。</p><button className="button button-primary" type="submit" disabled={mutation.isPending}>{mutation.isPending ? <LoaderCircle size={16} className="spin" /> : <ArrowUpRight size={17} />}{mutation.isPending ? '正在提交…' : '提交任务'}</button></div>
-    </form>
-  </div>
+  return (
+    <div className="page new-task-page">
+      <Link className="back-link" to="/tasks">
+        <ArrowLeft size={15} />
+        返回任务列表
+      </Link>
+      <div className="page-heading">
+        <div>
+          <span className="eyebrow">A NEW REPAIR</span>
+          <h1 id="page-title" tabIndex={-1}>
+            描述问题，开始修复
+          </h1>
+          <p>配置仓库、修复要求和验证命令。</p>
+        </div>
+      </div>
+      <form onSubmit={submit} noValidate className="create-form">
+        <fieldset disabled={mutation.isPending}>
+          <section className="form-section">
+            <div className="section-heading">
+              <span className="step-number">01</span>
+              <div>
+                <h2>修复什么</h2>
+                <p>任务会固定在提交时的 Git 版本。</p>
+              </div>
+              <button
+                className="button button-quiet button-small example-button"
+                type="button"
+                onClick={fillExample}
+              >
+                <FlaskConical size={14} />
+                填入示例
+              </button>
+            </div>
+            <Field
+              name="repo_path"
+              label="仓库目录"
+              hint="运行服务的电脑上的 Git 仓库路径，也支持相对于服务启动目录的路径。"
+              error={errors.repo_path}
+            >
+              <input
+                {...input('repo_path', {
+                  placeholder: '例如 examples/toy_repo',
+                  maxLength: 4096,
+                  spellCheck: false,
+                  autoComplete: 'off',
+                })}
+              />
+            </Field>
+            <Field
+              name="goal"
+              label="修复要求"
+              hint="写清出现的问题、预期行为，以及需要保留的约束。"
+              error={errors.goal}
+            >
+              <textarea
+                {...input('goal', {
+                  rows: 5,
+                  maxLength: 20000,
+                  placeholder:
+                    '例如：版本号解析不支持 v 前缀。请修复这个问题，保持已有行为，不修改测试。',
+                })}
+              />
+            </Field>
+            <Field
+              name="verification_command"
+              label="验证命令"
+              hint="在干净基线和候选补丁上分别执行，用于确认问题是否被修复。"
+              error={errors.verification_command}
+            >
+              <input
+                className="mono-input"
+                {...input('verification_command', { maxLength: 20000, spellCheck: false })}
+              />
+            </Field>
+          </section>
+          <TaskConfiguration
+            form={form}
+            errors={errors}
+            input={input}
+            change={change}
+            disabled={mutation.isPending}
+          />
+        </fieldset>
+        {mutation.isError && (
+          <ErrorNotice error={mutation.error}>
+            <Link to="/tasks">查看任务列表</Link>，核对是否已经创建成功。
+          </ErrorNotice>
+        )}
+        <div className="form-actions">
+          <p>任务提交后，可以在详情页跟踪进度。</p>
+          <button className="button button-primary" type="submit" disabled={mutation.isPending}>
+            {mutation.isPending ? (
+              <LoaderCircle size={16} className="spin" />
+            ) : (
+              <ArrowUpRight size={17} />
+            )}
+            {mutation.isPending ? '正在提交…' : '提交任务'}
+          </button>
+        </div>
+      </form>
+    </div>
+  )
 }

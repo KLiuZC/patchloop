@@ -51,7 +51,9 @@ FINISH_REQUIRED = (
 )
 
 
-def build_system_prompt(environment: str, workdir: str, max_turns: int, explicit_finish: bool = False) -> str:
+def build_system_prompt(
+    environment: str, workdir: str, max_turns: int, explicit_finish: bool = False
+) -> str:
     template = SYSTEM_PROMPT
     if explicit_finish:
         template = template.replace(
