@@ -291,15 +291,34 @@ def test_cross_file_identity_and_settings_must_agree(tmp_path, source, field, va
         load_audit().build_audit(root, plan, [])
 
 
-def test_historical_corpus_recomputes_without_replay_or_writes(monkeypatch):
-    import socket
-    import subprocess
-
+@pytest.fixture(scope="module")
+def historical_audit_inputs():
     audit = load_audit()
     plan = json.loads(audit.DEFAULT_PLAN.read_text())
     root = audit.ROOT / "evals/results"
-    if not all((root / run["run_id"] / "summary.json").exists() for run in plan["runs"]):
-        pytest.skip("historical results are not installed")
+    for run in plan["runs"]:
+        directory = root / run["run_id"]
+        required = [directory / "summary.json", directory / "run_config.json"]
+        for instance in plan["instances"]:
+            instance_id = instance["instance_id"]
+            required.extend(
+                (
+                    directory / "environment" / f"{instance_id}.json",
+                    directory / "traj" / f"{instance_id}.jsonl",
+                )
+            )
+        if not all(path.is_file() for path in required):
+            pytest.skip("complete historical audit inputs are not installed")
+    return audit, root, plan
+
+
+def test_historical_corpus_recomputes_without_replay_or_writes(
+    monkeypatch, historical_audit_inputs
+):
+    import socket
+    import subprocess
+
+    audit, root, plan = historical_audit_inputs
 
     def forbidden(*args, **kwargs):
         raise AssertionError("historical audit must remain read-only and offline")
@@ -316,12 +335,10 @@ def test_historical_corpus_recomputes_without_replay_or_writes(monkeypatch):
 
 
 @pytest.mark.parametrize("damage", ["deleted", "duplicated", "swapped"])
-def test_historical_trajectory_damage_is_rejected_in_memory(monkeypatch, damage):
-    audit = load_audit()
-    plan = json.loads(audit.DEFAULT_PLAN.read_text())
-    root = audit.ROOT / "evals/results"
-    if not all((root / run["run_id"] / "summary.json").exists() for run in plan["runs"]):
-        pytest.skip("historical results are not installed")
+def test_historical_trajectory_damage_is_rejected_in_memory(
+    monkeypatch, damage, historical_audit_inputs
+):
+    audit, root, plan = historical_audit_inputs
     read_input = audit.read_input
     target = Path(plan["runs"][0]["run_id"]) / "traj/pydata__xarray-2905.jsonl"
 

@@ -1,6 +1,7 @@
 from types import SimpleNamespace
 
 import pytest
+from rich.text import Text
 from typer.testing import CliRunner
 
 from patchloop import cli
@@ -66,7 +67,7 @@ def test_cli_defaults_to_docker_and_checks_image_before_model(monkeypatch, tmp_p
         args += ["--repo", str(tmp_path)]
     result = CliRunner().invoke(cli.app, [command, *args])
     assert result.exit_code == 2
-    assert "--image is required in docker mode" in result.output
+    assert "--image is required in docker mode" in Text.from_ansi(result.output).plain
 
 
 @pytest.mark.parametrize("option", ["--budget-reminders", "--explicit-finish"])
@@ -79,7 +80,7 @@ def test_cli_rejects_single_shot_agent_options_before_model_setup(monkeypatch, o
         cli.app, ["eval", "-r", "fake", "-i", "x__y-1", "--mode", "single-shot", option]
     )
     assert result.exit_code == 2
-    assert "requires --mode agent" in result.output
+    assert "requires --mode agent" in Text.from_ansi(result.output).plain
 
 
 @pytest.mark.parametrize("policy", ["off", "audit", "enforce"])
@@ -130,7 +131,7 @@ def test_cli_rejects_invalid_policy_before_model_setup(monkeypatch, arguments):
     monkeypatch.setattr(cli, "load_dotenv", lambda: None)
     monkeypatch.setattr(cli, "LLM", lambda *args: pytest.fail("must not initialize a model"))
     result = CliRunner().invoke(cli.app, ["eval", "-r", "test", "-i", "x-1", *arguments])
-    assert result.exit_code == 2 and "command-policy" in result.output
+    assert result.exit_code == 2 and "command-policy" in Text.from_ansi(result.output).plain
 
 
 def test_serve_uses_local_address_and_selected_database(monkeypatch, tmp_path):
