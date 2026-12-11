@@ -270,6 +270,127 @@ def test_platform_mismatch_is_rejected_before_model_setup(store, monkeypatch):
         execute_task(record, store.path.parent / "runs")
 
 
+def test_worker_timeline_replays_commands_usage_and_patch_versions(store, monkeypatch):
+    import patchloop.worker as module
+    from patchloop.llm import estimate_cost
+    from patchloop.sandbox import LocalRunner
+
+    repo = store.path.parent / "repo"
+    repo.mkdir()
+    (repo / "value.txt").write_text("one\n")
+    for args in (
+        ("init", "-q"),
+        ("add", "value.txt"),
+        ("-c", "user.name=test", "-c", "user.email=test@example.com", "commit", "-qm", "base"),
+    ):
+        subprocess.run(["git", *args], cwd=repo, capture_output=True, check=True)
+
+    class Runner(LocalRunner):
+        def __init__(self, image, *, mount, workdir, **kwargs):
+            super().__init__(mount / workdir.removeprefix("/work").lstrip("/"))
+            self.name = "local-test-runner"
+
+    class ScriptedModel:
+        provider = "deepseek"
+        model = "deepseek-flash"
+        last_http_attempts = 1
+
+        def __init__(self, provider, model):
+            self.commands = iter(
+                [
+                    "echo two > value.txt; printf '\\033[31m第一次\\033[0m\\n'; exit 7",
+                    "echo three > value.txt",
+                    None,
+                ]
+            )
+
+        def chat(self, messages, tools):
+            command = next(self.commands)
+            calls = []
+            if command:
+                calls.append(
+                    SimpleNamespace(
+                        id=f"edit-{len(messages)}",
+                        function=SimpleNamespace(
+                            name="bash", arguments=json.dumps({"cmd": command})
+                        ),
+                    )
+                )
+            return (
+                SimpleNamespace(content="更新值" if command else "修复完成", tool_calls=calls),
+                SimpleNamespace(prompt_tokens=10, completion_tokens=2, prompt_cache_hit_tokens=4),
+            )
+
+    def docker(args, **kwargs):
+        if args[:3] == ["docker", "image", "inspect"]:
+            return SimpleNamespace(returncode=0, stdout="sha256:" + "a" * 64 + " linux/arm64\n")
+        assert args[:3] == ["docker", "ps", "-aq"]
+        return SimpleNamespace(stdout="")
+
+    monkeypatch.setattr(module, "subprocess", SimpleNamespace(run=docker, SubprocessError=OSError))
+    monkeypatch.setattr(module, "DockerRunner", Runner)
+    monkeypatch.setattr(module, "LLM", ScriptedModel)
+
+    with TestClient(create_app(store.path), base_url="http://localhost") as client:
+        submitted = client.post(
+            "/tasks",
+            json={
+                "repo_path": str(repo),
+                "goal": "将值改为 three",
+                "verification_command": 'test "$(cat value.txt)" = three',
+                "execution": {"image": "toy"},
+            },
+        )
+        assert submitted.status_code == 201, submitted.text
+        task_url = submitted.headers["location"]
+        assert TaskWorker(store).run(once=True) == 1
+        saved = client.get(task_url).json()
+        assert saved["status"] == "completed" and saved["validation_status"] == "passed"
+        archive = client.get(f"{task_url}/artifacts/events.jsonl").content
+        stream = client.get(f"{task_url}/events")
+
+    assert stream.status_code == 200
+    frames = stream.text.split("\n\n")
+    assert sum("event: terminal" in frame for frame in frames) == 1
+    records = []
+    offset = 0
+    for line, frame in zip(
+        archive.splitlines(keepends=True), (f for f in frames if "id: " in f), strict=True
+    ):
+        offset += len(line)
+        assert f"id: {offset}" in frame.splitlines()
+        record = json.loads(
+            next(item[6:] for item in frame.splitlines() if item.startswith("data: "))
+        )
+        assert record == json.loads(line)
+        records.append(record)
+
+    assert records[0]["type"] == "run_started" and records[0]["timeline_version"] == 1
+    replies = [record for record in records if record["type"] == "model_response"]
+    assert [record["content"] for record in replies] == ["更新值", "更新值", "修复完成"]
+    assert [record["usage"]["prompt_tokens"] for record in replies] == [10, 20, 30]
+    assert replies[-1]["usage"]["cost"] == estimate_cost("deepseek-flash", 30, 12, 6)
+    snapshots = [record for record in records if record["type"] == "patch_snapshot"]
+    assert [(record["turn"], record["patch"].splitlines()[-1]) for record in snapshots] == [
+        (1, "+two"),
+        (2, "+three"),
+        (3, "+three"),
+    ]
+    starts = [record for record in records if record["type"] == "command_start"]
+    ends = [record for record in records if record["type"] == "command_end"]
+    assert [record["phase"] for record in starts] == ["repair", "repair", "baseline", "candidate"]
+    assert [record["tool_call_id"] for record in starts] == [
+        record["tool_call_id"] for record in ends
+    ]
+    assert [record["exit_code"] for record in ends] == [7, 0, 1, 0]
+    assert "\x1b[31m第一次\x1b[0m" in ends[0]["output"]
+    policies = [record for record in records if record["type"] == "command_policy"]
+    assert {record["tool_call_id"] for record in starts[:2]} <= {
+        record["tool_call_id"] for record in policies
+    }
+    assert all(record["classification"] in {"allow", "block", "unknown"} for record in policies)
+
+
 def local_repair_executor(store, *, interrupt=False, interrupt_snapshot=False):
     from patchloop.repair import RepairRunner
     from patchloop.sandbox import LocalRunner

@@ -1,6 +1,33 @@
 import json
+import time
+from collections.abc import Callable, Iterator
+from contextlib import contextmanager
 from dataclasses import asdict
 from pathlib import Path
+
+EventSink = Callable[..., None]
+
+
+@contextmanager
+def record_command(
+    event: EventSink,
+    command: str,
+    *,
+    tool_call_id: str,
+    phase: str,
+    turn: int | None = None,
+) -> Iterator[dict]:
+    fields = {"turn": turn, "tool_call_id": tool_call_id, "command": command, "phase": phase}
+    outcome = {"output": "", "exit_code": None, "timed_out": False, "error": "", "blocked": False}
+    event("command_start", **fields)
+    started = time.monotonic()
+    try:
+        yield outcome
+    except (Exception, KeyboardInterrupt) as exc:
+        outcome["error"] = f"{type(exc).__name__}: {exc}"
+        raise
+    finally:
+        event("command_end", **fields, **outcome, seconds=round(time.monotonic() - started, 3))
 
 
 class Trajectory:

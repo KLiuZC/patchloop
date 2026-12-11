@@ -16,6 +16,7 @@
 | [本地交付](#路径保护与本地交付) | `GET /tasks/{task_id}/delivery`、`POST /tasks/{task_id}/delivery` |
 | [PR 预览](#github-pr-发布预览) | `POST /tasks/{task_id}/github-delivery/preview` |
 | [PR 发布](#github-分支与-pr-发布) | `POST /tasks/{task_id}/github-delivery/check`、`POST /tasks/{task_id}/github-delivery`、`GET /tasks/{task_id}/github-delivery` |
+| [执行时间线](#执行时间线) | `GET /tasks/{task_id}/events` |
 | [产物读取](#运行状态与产物) | `GET /tasks/{task_id}/artifacts/{name}` |
 
 ## 通用约定
@@ -356,6 +357,29 @@ POST 新尝试返回 201，复用返回 200，包含 `delivery` 与 `replayed`�
 | PR 已存在但基线变化 | 保留 PR 链接并标记待处理，不声称重新验证通过 |
 
 已经发生的匹配发布可在恢复时补记，即使本地批准后来变化；这不授权新的写入。服务不自动删除远端分支或改写现有 PR。跨网络的检查与写入不是原子事务，具体 Git 与凭证隔离机制见[架构说明](architecture.md#交付与发布机制)。
+
+## 执行时间线
+
+`GET /tasks/{task_id}/events` 返回 `text/event-stream`。首次连接从 `events.jsonl` 开始读取，随后跟随 worker 追加的记录。排队中的可执行任务可以提前连接。
+
+普通 `message` 事件的 `data` 是单条 JSONL 记录，包含 `type` 和 Unix 时间戳 `at`（秒）。`id` 是该行换行符之后的 UTF-8 字节偏移，按追加顺序递增。重连时将最近已处理的 `id` 原样复制到 `Last-Event-ID` 请求头，服务从该偏移之后继续读取。原生 `EventSource` 自动携带此请求头。同一任务可有多个独立读者。
+
+| `type` | 事件内容 |
+| --- | --- |
+| `model_response`、`model_summary` | 回复事件包含模型说明、轮次及截至该轮的累计用量和估算费用。`cost` 为 `null` 时表示总费用未知，已知部分可见于 `known_cost`。模型显式提交时另记录小结。 |
+| `command_start`、`command_end` | 按 `tool_call_id` 关联，记录命令和执行阶段。结束事件包含输出摘要、退出码、超时标志及耗时。验证的基线与候选分别标记为 `baseline` 和 `candidate`，完整验证输出保存在 `validation.json`。 |
+| `command_policy` | 命令的 `classification` 为 `allow`、`block` 或 `unknown`。`action` 表示实际执行决定，审计模式下可通过 `would_block` 查看策略命中。 |
+| `patch_snapshot` | `turn` 对应轮次，`patch` 是该轮相对于任务基线的 diff。空字符串表示当前没有改动。 |
+| 阶段事件 | 包括 `run_started`、`workspace_ready`、`execution_finished`、`validation_finished` 和 `run_finished`。产生结构化时间线的 worker 在 `run_started` 中提供 `timeline_version`。 |
+
+空闲时约每 15 秒发送一条 SSE 注释作为心跳。读取会等待正在写入的末行，跳过无法解析的完整行。任务进入 `completed`、`interrupted` 或 `error` 后，服务先发送余下记录，再发送 `terminal` 事件并关闭连接。`terminal` 携带 `status`、`validation_status` 和 `error`。客户端收到后调用 `EventSource.close()`。心跳、`terminal` 和 `stream-error` 均不占用事件 ID。
+
+任务不存在返回 404，仅存储且没有执行配置的任务返回 409，`Last-Event-ID` 格式错误返回 400。流已建立后遇到产物或游标读取错误，服务发送 `stream-error` 后关闭。流不可用时，可轮询 `GET /tasks/{task_id}` 和 `GET /tasks/{task_id}/artifacts/events.jsonl`。旧任务的模型轮次和工具输出可从 `trajectory.jsonl` 读取。
+
+```sh
+curl -N -H 'Last-Event-ID: <上次收到的事件 ID>' \
+  'http://127.0.0.1:8000/tasks/<task_id>/events'
+```
 
 ## 运行状态与产物
 

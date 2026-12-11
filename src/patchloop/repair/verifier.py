@@ -3,6 +3,8 @@ import time
 from pathlib import Path
 from typing import Callable
 
+from ..tools import truncate
+from ..trajectory import EventSink, record_command
 from .artifacts import sha256_text
 from .contracts import BaselineResult, RepairTask, ValidationResult
 from .workspace import WorktreeWorkspace
@@ -24,7 +26,28 @@ def baseline_error(baseline: BaselineResult) -> str:
     return baseline.error or "baseline verification did not establish a test failure"
 
 
-def verify_patch(task: RepairTask, patch: str, runner_factory: RunnerFactory) -> ValidationResult:
+def _run_verification(runner, task: RepairTask, phase: str, on_event: EventSink | None):
+    command = task.verification.command
+    timeout = task.verification.timeout_seconds
+    if on_event is None:
+        return runner.run_result(command, timeout)
+    with record_command(on_event, command, tool_call_id=phase, phase=phase) as outcome:
+        result = runner.run_result(command, timeout)
+        outcome.update(
+            output=truncate(result.display(timeout)),
+            exit_code=result.exit_code,
+            timed_out=result.timed_out,
+        )
+        return result
+
+
+def verify_patch(
+    task: RepairTask,
+    patch: str,
+    runner_factory: RunnerFactory,
+    *,
+    on_event: EventSink | None = None,
+) -> ValidationResult:
     """Apply a candidate patch to a fresh base worktree and run its fixed profile."""
     patch_hash = sha256_text(patch) if patch else None
     violations = task.validate_patch_paths(patch)
@@ -43,9 +66,7 @@ def verify_patch(task: RepairTask, patch: str, runner_factory: RunnerFactory) ->
     try:
         with WorktreeWorkspace(task.repo_path, task.base_sha) as baseline_workspace:
             with runner_factory(baseline_workspace.path, task.workdir) as runner:
-                baseline_command = runner.run_result(
-                    task.verification.command, task.verification.timeout_seconds
-                )
+                baseline_command = _run_verification(runner, task, "baseline", on_event)
             baseline_exit_code = baseline_command.exit_code
             baseline = BaselineResult(
                 status=profile_status(baseline_exit_code),
@@ -96,9 +117,7 @@ def verify_patch(task: RepairTask, patch: str, runner_factory: RunnerFactory) ->
                 )
 
             with runner_factory(candidate_workspace.path, task.workdir) as runner:
-                command = runner.run_result(
-                    task.verification.command, task.verification.timeout_seconds
-                )
+                command = _run_verification(runner, task, "candidate", on_event)
         exit_code = command.exit_code
         candidate_status = profile_status(exit_code)
         status = candidate_status if baseline.status == "failed" else "inconclusive"

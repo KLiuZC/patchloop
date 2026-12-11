@@ -3,6 +3,7 @@ import platform
 import shlex
 import signal
 import subprocess
+import tempfile
 import uuid
 from collections.abc import Callable
 from dataclasses import dataclass
@@ -41,6 +42,19 @@ def _collect_patch(git: GitCommand) -> str:
         return git(["diff", "--cached", "--binary", "--", *pathspec]).stdout
     finally:
         git(["reset", "-q", "--", "."])
+
+
+def _snapshot_patch(git: GitCommand, base_sha: str) -> str:
+    pathspec = [".", *_IGNORED_PATHS]
+    for args in (
+        ["read-tree", base_sha],
+        ["add", "-A", "--", *pathspec],
+        ["diff", "--cached", "--binary", "--no-ext-diff", base_sha, "--", *pathspec],
+    ):
+        result = git(args)
+        if result.returncode != 0:
+            raise RuntimeError(f"git {args[0]} failed: {result.stderr.strip()}")
+    return result.stdout
 
 
 class LocalRunner:
@@ -106,6 +120,23 @@ class LocalRunner:
             )
 
         return _collect_patch(git)
+
+    def snapshot(self, base_sha: str) -> str:
+        """Collect a patch against the base using a separate, disposable index."""
+        with tempfile.TemporaryDirectory(prefix="patchloop-index-") as directory:
+            environment = {**os.environ, "GIT_INDEX_FILE": str(Path(directory) / "index")}
+
+            def git(args: list[str]) -> subprocess.CompletedProcess:
+                return subprocess.run(
+                    ["git", "-c", "core.fileMode=false", *args],
+                    cwd=self.workdir,
+                    env=environment,
+                    capture_output=True,
+                    text=True,
+                    timeout=60,
+                )
+
+            return _snapshot_patch(git, base_sha)
 
 
 class DockerRunner:
@@ -311,6 +342,21 @@ class DockerRunner:
             return self._exec(["git", "-c", "core.fileMode=false", *args], timeout=60, merge=False)
 
         return _collect_patch(git)
+
+    def snapshot(self, base_sha: str) -> str:
+        index = f"/tmp/patchloop-index-{uuid.uuid4().hex}"
+
+        def git(args: list[str]) -> subprocess.CompletedProcess:
+            return self._exec(
+                ["env", f"GIT_INDEX_FILE={index}", "git", "-c", "core.fileMode=false", *args],
+                timeout=60,
+                merge=False,
+            )
+
+        try:
+            return _snapshot_patch(git, base_sha)
+        finally:
+            self._exec(["rm", "-f", "--", index, f"{index}.lock"], timeout=10)
 
     def _exec(
         self, argv: list[str], timeout: int, merge: bool = True
