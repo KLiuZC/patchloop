@@ -9,6 +9,8 @@ from patchloop.command_runtime import CommandPolicy
 from patchloop.loop import run
 from patchloop.sandbox import DockerRunner
 
+pytestmark = pytest.mark.docker
+
 
 @pytest.mark.parametrize("explicit_finish", [False, True])
 @pytest.mark.parametrize(

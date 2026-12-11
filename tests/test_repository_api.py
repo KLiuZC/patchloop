@@ -137,7 +137,7 @@ def seeded(app_factory, tmp_path):
 
 @pytest.fixture
 def client(seeded):
-    with TestClient(seeded.app) as client:
+    with TestClient(seeded.app, base_url="http://localhost") as client:
         yield client
 
 
@@ -396,7 +396,7 @@ def test_new_key_after_partial_checkout_failure_preserves_old_path(client, seede
 
 def test_restart_preserves_ready_record_and_reports_local_edits(seeded, app_factory):
     body = payload(seeded)
-    with TestClient(seeded.app) as first:
+    with TestClient(seeded.app, base_url="http://localhost") as first:
         response = first.post("/repositories/prepare", json=body)
         assert response.status_code == 201
         record = response.json()["preparation"]
@@ -404,7 +404,7 @@ def test_restart_preserves_ready_record_and_reports_local_edits(seeded, app_fact
     before = preparation_rows(seeded)
     restarted = app_factory()
     service = restarted.state.repository_service
-    with TestClient(restarted) as client:
+    with TestClient(restarted, base_url="http://localhost") as client:
         intact = client.get(location)
         assert intact.status_code == 200 and intact.json()["checkout_intact"] is True
         readme = Path(record["repo_path"]) / "README.md"
@@ -432,7 +432,7 @@ def test_startup_recovers_interrupted_preparation_without_retrying(seeded, app_f
     path.mkdir(parents=True)
     (path / "partial").write_text("keep partial files")
     restarted = app_factory()
-    with TestClient(restarted) as client:
+    with TestClient(restarted, base_url="http://localhost") as client:
         response = client.get(f"/repositories/{interrupted.preparation_id}")
         assert response.status_code == 200
         state = response.json()
@@ -451,7 +451,7 @@ def test_startup_recovers_interrupted_preparation_without_retrying(seeded, app_f
             "replayed": True,
         }
     # Recovery itself is idempotent, including its error and timestamps.
-    with TestClient(app_factory()) as again:
+    with TestClient(app_factory(), base_url="http://localhost") as again:
         assert again.get(f"/repositories/{interrupted.preparation_id}").json() == state
     assert (path / "partial").read_text() == "keep partial files"
     restarted.state.repository_service.resolver.resolve.assert_not_called()
@@ -467,7 +467,7 @@ def test_startup_does_not_recover_preparing_record_while_flock_is_active(seeded,
         fcntl.flock(holder.fileno(), fcntl.LOCK_EX | fcntl.LOCK_NB)
         try:
             restarted = app_factory()
-            with TestClient(restarted) as client:
+            with TestClient(restarted, base_url="http://localhost") as client:
                 response = client.get(f"/repositories/{interrupted.preparation_id}")
                 assert response.status_code == 200
                 assert response.json() == {
@@ -486,7 +486,7 @@ def test_startup_does_not_recover_preparing_record_while_flock_is_active(seeded,
             restarted.state.repository_service.checkout.prepare.assert_not_called()
         finally:
             fcntl.flock(holder.fileno(), fcntl.LOCK_UN)
-    with TestClient(app_factory()) as client:
+    with TestClient(app_factory(), base_url="http://localhost") as client:
         assert (
             client.get(f"/repositories/{interrupted.preparation_id}").json()["preparation"][
                 "status"
@@ -564,7 +564,7 @@ def test_concurrent_apps_replay_same_key_and_reject_busy_key_without_duplicate_w
         try:
             assert entered.wait(timeout=5), "preparation did not reach the blocked operation"
             second = app_factory()
-            with TestClient(second) as other:
+            with TestClient(second, base_url="http://localhost") as other:
                 replay = other.post("/repositories/prepare", json=body)
                 assert replay.status_code == 200 and replay.json()["replayed"] is True
                 preparing = replay.json()["preparation"]

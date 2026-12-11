@@ -1,5 +1,4 @@
 import os
-from pathlib import Path
 import random
 import shutil
 import subprocess
@@ -112,11 +111,13 @@ def test_inspects_actual_add_delete_edit_without_changing_dirty_repository(repos
     else:
         # Existing objects are never rewritten, and all other repository state
         # (including refs, original index, dirty files, and config) is identical.
-        outside_objects = lambda state: {
-            k: v
-            for k, v in state.items()
-            if k != ".git/objects" and not k.startswith(".git/objects/")
-        }
+        def outside_objects(state):
+            return {
+                k: v
+                for k, v in state.items()
+                if k != ".git/objects" and not k.startswith(".git/objects/")
+            }
+
         assert outside_objects(after) == outside_objects(before)
         for name, state in before.items():
             if name.startswith(".git/objects/") and state[2] is not None:

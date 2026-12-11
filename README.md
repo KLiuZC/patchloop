@@ -6,7 +6,7 @@
 
 ## 效果展示
 
-以下页面来自同一次真实模型任务：导入公开示例仓库的 Issue，修复版本号解析问题，完成独立验证和人工审查，并发布草稿 PR。截图展示已保存的运行结果。
+这次任务从公开 Issue 导入版本号解析问题。补丁通过独立验证和人工审查后，发布为 GitHub 草稿 PR。
 
 ![任务概览：问题来源、执行状态、模型用量及修复前后验证](docs/images/task-overview.png)
 
@@ -51,7 +51,7 @@ flowchart LR
 
 - macOS 或 Linux、Git、Python 3.12+、[uv](https://docs.astral.sh/uv/)。
 - Node.js 22.12+（也支持 20.19+ 的 20.x 版本）。
-- Docker Desktop 或 Docker Engine，运行任务前需启动。
+- Docker Desktop 或 Docker Engine。以有 Docker 使用权限的普通用户启动 worker。
 - DeepSeek 或 GLM API 凭证，配置至少一个提供商。
 
 ### 安装与配置
@@ -139,11 +139,18 @@ API 负责受理、查询、审查和交付；worker 独立领取修复任务。
 
 ## 评测与验证
 
-历史 30 题实验中发现模型读取镜像缓存内新版 xarray 源码。完成环境隔离后，已对受影响的 **3 道 xarray 题**进行 10 遍复验：DeepSeek 基线通过 4/9 次、轮数提醒 6/9 次、提醒 + finish 6/9 次；GLM 基线通过 1/3 次。官方判卷、原始日志和隔离访问证据见[三题复验报告](evals/reports/xarray3-isolation/README.md)。
+历史 30 题开发集对照中，23 次求解读取了镜像缓存里的新版 xarray 源码。隔离后重跑了三道受影响的 xarray 题，共 10 遍、30 次求解。
 
-这些是同三道开发题的重复结果，不代表 Verified 全集；其余 27 题未在新环境重跑。历史成绩与污染范围保留在[完整评测说明](docs/evaluation.md)和[环境审计报告](evals/reports/environment-isolation/README.md)，不与本次结果混算。
+| 配置 | 30 题原始结果 | 30 题敏感性分析 | 三题隔离复验 |
+| --- | ---: | ---: | ---: |
+| DeepSeek 基线 | 59/90（65.6%） | 53/90（58.9%） | 4/9 |
+| DeepSeek + 轮数提醒 | 64/90（71.1%） | 58/90（64.4%） | 6/9 |
+| DeepSeek + 轮数提醒 + `finish` | 66/90（73.3%） | 59/90（65.6%） | 6/9 |
+| GLM 基线 | 20/30（66.7%） | 18/30（60.0%） | 1/3 |
 
-产品流程另有[真实 Issue → 草稿 PR 验收](evals/reports/github-pr-publish-demo-smoke/README.md)：专用示例任务的测试从 1 项失败变为 11 项通过，批准补丁与远端提交核对一致。该记录用于验证修复交付流程，不计入 SWE-bench 成绩。
+敏感性分析把已查明读过新版源码的成功记录按失败计，保留原分母。隔离复验只覆盖上述三题，其余 27 题尚待重跑。[完整评测说明](docs/evaluation.md) · [历史访问审计](evals/reports/environment-isolation/README.md) · [三题复验报告](evals/reports/xarray3-isolation/README.md)
+
+另一次产品验收从真实 Issue 走到草稿 PR。测试从 1 项失败变为 11 项通过，远端提交与批准补丁一致。[产品验收记录](evals/reports/github-pr-publish-demo-smoke/README.md)
 
 ## 当前边界
 

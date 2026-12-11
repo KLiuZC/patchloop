@@ -129,7 +129,7 @@ def open_api(tmp_path, github):
             tmp_path / "data" / "tasks.sqlite3",
             github_transport=httpx.MockTransport(github),
         )
-        with TestClient(app) as client:
+        with TestClient(app, base_url="http://localhost") as client:
             yield client
 
     return open_client

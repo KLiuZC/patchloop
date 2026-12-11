@@ -13,26 +13,27 @@ from uuid import uuid4
 import httpx
 import pytest
 from fastapi.testclient import TestClient
+from test_delivery import (
+    decide,
+    delivery_body,
+    files,
+    git,
+    post_delivery,
+    rev,
+    source_snapshot,
+)
+from test_delivery import client as client
+from test_delivery import make_candidate as make_candidate
+from test_delivery import repository as repository
+from test_github_delivery import candidate_factory as candidate_factory
+from test_github_delivery import delivered as delivered
+from test_github_delivery import preview
 
 from patchloop.api import create_app
 from patchloop.api.github_delivery_models import GitHubDeliveryPlan
 from patchloop.api.github_publication_remote import GitHubPublicationError, GitHubPublicationRemote
 from patchloop.api.github_push import GitHubPusher
 from patchloop.api.store import TaskStore
-from test_delivery import (
-    client,
-    repository,
-    make_candidate,
-    decide,
-    git,
-    rev,
-    files,
-    source_snapshot,
-    post_delivery,
-    delivery_body,
-)
-from test_github_delivery import candidate_factory, delivered, preview
-
 
 REAL_GIT_RUN = GitHubPusher._run
 TOKEN = "test-publication-token"
@@ -304,7 +305,8 @@ def test_pr_timeout_recovers_after_restart_without_reposting(client, publication
             github_token_provider=lambda: TOKEN,
             github_publish_transport=httpx.MockTransport(remote.handle),
             github_pusher=remote,
-        )
+        ),
+        base_url="http://localhost",
     ) as restarted:
         assert len(remote.requests) == count
         response = restarted.post(url(candidate), json=body)
@@ -568,13 +570,15 @@ def test_remote_read_rejects_redirects_invalid_and_oversized_responses(response)
     "status,uncertain", [(403, False), (422, False), (429, False), (500, True), (302, True)]
 )
 def test_remote_write_error_classification_does_not_echo_secrets(status, uncertain):
-    with GitHubPublicationRemote(
-        TOKEN,
-        transport=httpx.MockTransport(
-            lambda request: httpx.Response(status, json={"message": TOKEN})
-        ),
-    ) as remote:
-        with pytest.raises(GitHubPublicationError) as caught:
-            remote._request("POST", "/repos/example/public-repo/pulls", json={})
+    with (
+        GitHubPublicationRemote(
+            TOKEN,
+            transport=httpx.MockTransport(
+                lambda request: httpx.Response(status, json={"message": TOKEN})
+            ),
+        ) as remote,
+        pytest.raises(GitHubPublicationError) as caught,
+    ):
+        remote._request("POST", "/repos/example/public-repo/pulls", json={})
     assert caught.value.uncertain is uncertain
     assert TOKEN not in str(caught.value)

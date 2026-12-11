@@ -85,7 +85,7 @@ def prepared(tmp_path):
         }
     )
     service.store.update(prep)
-    with TestClient(app) as client:
+    with TestClient(app, base_url="http://localhost") as client:
         yield SimpleNamespace(
             app=app,
             client=client,
@@ -132,7 +132,7 @@ def test_create_query_restart_replay_and_freeze(prepared):
     replay = prepared.client.post("/tasks/from-issue", json=body)
     assert replay.status_code == 200
     assert replay.json() == {"task": task, "replayed": True}
-    with TestClient(create_app(prepared.store.path)) as restarted:
+    with TestClient(create_app(prepared.store.path), base_url="http://localhost") as restarted:
         assert restarted.get(location).json() == task
         assert restarted.post("/tasks/from-issue", json=body).json() == replay.json()
     assert len(prepared.client.get("/tasks").json()["items"]) == 1

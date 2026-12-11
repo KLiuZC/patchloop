@@ -2,7 +2,7 @@ import logging
 import sqlite3
 import subprocess
 from contextlib import asynccontextmanager
-from datetime import datetime, timezone
+from datetime import UTC, datetime
 from pathlib import Path
 from uuid import UUID, uuid4
 
@@ -10,40 +10,38 @@ import httpx
 from fastapi import FastAPI, HTTPException, Query, Request, Response
 from fastapi.exception_handlers import request_validation_exception_handler
 from fastapi.exceptions import RequestValidationError
+from fastapi.middleware.trustedhost import TrustedHostMiddleware
 from fastapi.responses import FileResponse, JSONResponse
 
+from .delivery import DeliveryService
+from .github import GitHubIssueClient, GitHubReadError
+from .github_delivery import GitHubDeliveryService
+from .github_delivery_models import (
+    GitHubDeliveryPreview,
+    GitHubDeliveryPreviewRequest,
+    GitHubPublicationCheck,
+    GitHubPublicationResponse,
+    GitHubPublicationState,
+    GitHubPublicationSubmission,
+)
+from .github_publication import GitHubPublicationService
+from .github_publication_remote import GitHubPublicationError
+from .issue_tasks import IssueTaskConflict, IssueTaskService
 from .models import (
+    DeliveryResponse,
+    DeliveryState,
+    DeliverySubmission,
+    IssueTaskResult,
+    IssueTaskSubmission,
     ReviewHistory,
     ReviewResponse,
     ReviewState,
     ReviewSubmission,
-    DeliveryResponse,
-    DeliveryState,
-    DeliverySubmission,
     TaskPage,
     TaskRecord,
     TaskStatus,
     TaskSubmission,
-    IssueTaskSubmission,
-    IssueTaskResult,
 )
-from .issue_tasks import IssueTaskConflict, IssueTaskService
-from .delivery import DeliveryService
-from .github_delivery import GitHubDeliveryService
-from .github_delivery_models import GitHubDeliveryPreview, GitHubDeliveryPreviewRequest
-from .github_delivery_models import (
-    GitHubPublicationCheck,
-    GitHubPublicationState,
-    GitHubPublicationSubmission,
-    GitHubPublicationResponse,
-)
-from .github_publication import GitHubPublicationService
-from .github_publication_remote import GitHubPublicationError
-from .review import ReviewConflict, ReviewNotFound
-from .store import InvalidTaskCursor, TaskStore
-from .github import GitHubIssueClient, GitHubReadError
-from .source_models import GitHubIssueSnapshot, IssueImport, IssueImportResult, IssueSource
-from .source_store import IssueSourceStore, SourceConflict, SourceCorrupt
 from .repositories import PreparationNotFound, RepositoryPreparationService
 from .repository_models import (
     RepositoryPreparationResult,
@@ -51,7 +49,10 @@ from .repository_models import (
     RepositoryPreparationSubmission,
 )
 from .repository_store import PreparationConflict, PreparationCorrupt
-
+from .review import ReviewConflict, ReviewNotFound
+from .source_models import GitHubIssueSnapshot, IssueImport, IssueImportResult, IssueSource
+from .source_store import IssueSourceStore, SourceConflict, SourceCorrupt
+from .store import InvalidTaskCursor, TaskStore
 
 logger = logging.getLogger(__name__)
 
@@ -129,6 +130,9 @@ def create_app(
         version="0.1.0",
         description="Submit repair requests, query worker progress and download repair artifacts.",
         lifespan=lifespan,
+    )
+    app.add_middleware(
+        TrustedHostMiddleware, allowed_hosts=["localhost", "127.0.0.1"], www_redirect=False
     )
     app.state.task_store = store
     app.state.delivery_service = delivery_service
@@ -264,7 +268,7 @@ def create_app(
             root, workdir, base = _repository_base(submission, server_directory)
         except ValueError as exc:
             raise HTTPException(status_code=422, detail=str(exc)) from exc
-        now = datetime.now(timezone.utc)
+        now = datetime.now(UTC)
         task = TaskRecord(
             task_id=uuid4(),
             repo_path=str(root),

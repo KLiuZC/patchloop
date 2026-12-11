@@ -35,16 +35,16 @@
 
 当前策略为 `swebench-isolation-v2`，仓库内明确命名的未跟踪判卷材料即使被 Git 忽略也会被检出。2026-10-13～14 的十遍复验仍按 v1 归档；更换策略须使用新配置与运行编号，不改写旧结果或冻结哈希。
 
-以下 patchloop 命令在项目根目录执行。需要配置模型凭证、启动 Docker、准备题目镜像，并安装官方 harness：
+以下 patchloop 命令在项目根目录执行。评测需要模型凭证、Docker、题目镜像与官方 harness。评测依赖组固定了预检支持的 harness 版本。
 
 ```bash
-uv tool install "git+https://github.com/SWE-bench/SWE-bench"
+uv sync --locked --extra evaluation
 ```
 
 harness 工作目录按显式 `--harness-dir`、`SWEBENCH_WORKDIR`、默认 `~/code/swebench-work` 选择。需要本地构建镜像时，在该目录准备 `swe-bench-tasks` 任务仓库，并在 **harness 工作目录**执行 gold 预检，例如：
 
 ```bash
-swebench eval verified --gold \
+uv run --project /path/to/patchloop --locked --extra evaluation swebench eval verified --gold \
   -i pytest-dev__pytest-7205 \
   --run-id gold-preflight \
   --task-repo ./swe-bench-tasks -j 1
@@ -66,21 +66,21 @@ uv run agent subset -o evals/subsets/verified30-reproduced.txt \
 Agent 修复及官方判卷：
 
 ```bash
-uv run agent eval -r smoke-deepseek-new \
+uv run --locked --extra evaluation agent eval -r smoke-deepseek-new \
   -f evals/subsets/smoke5.txt -p deepseek
 ```
 
 同题单的单次直出对照：
 
 ```bash
-uv run agent eval -r smoke-single-shot-new \
+uv run --locked --extra evaluation agent eval -r smoke-single-shot-new \
   -f evals/subsets/smoke5.txt -p deepseek --mode single-shot
 ```
 
 开启轮数提醒的对照配置：
 
 ```bash
-uv run agent eval -r v30-budget-new \
+uv run --locked --extra evaluation agent eval -r v30-budget-new \
   -f evals/subsets/verified30.txt -p deepseek \
   --workers 2 --memory 3g --budget-reminders
 ```
@@ -109,7 +109,7 @@ python -bb -m pytest --setup-show -q /tmp/test_bw_issue.py
 PROFILE
 )
 
-docker info >/dev/null && uv run agent repair-swebench \
+docker info >/dev/null && uv run --locked --extra evaluation agent repair-swebench \
   --instance pytest-dev__pytest-7205 \
   --verify "$PATCHLOOP_VERIFY_CMD" \
   --provider deepseek --budget-reminders --judge \
@@ -121,7 +121,7 @@ docker info >/dev/null && uv run agent repair-swebench \
 仅对上述已保存补丁判卷，不重新调用模型或运行可见验证：
 
 ```bash
-uv run agent repair-judge \
+uv run --locked --extra evaluation agent repair-judge \
   --artifacts /tmp/patchloop-repair-runs/pytest-7205-new-attempt/pytest-dev__pytest-7205
 ```
 

@@ -115,10 +115,10 @@ def test_trajectory_has_meta_turns_and_result(tmp_path):
     )
     result = run("task", llm, LocalRunner(tmp_path), traj_dir=tmp_path / "traj")
     lines = [
-        json.loads(l)
-        for l in (tmp_path / "traj" / f"{result.run_id}.jsonl").read_text().splitlines()
+        json.loads(line)
+        for line in (tmp_path / "traj" / f"{result.run_id}.jsonl").read_text().splitlines()
     ]
-    assert [l["type"] for l in lines] == ["meta", "turn", "turn", "result"]
+    assert [line["type"] for line in lines] == ["meta", "turn", "turn", "result"]
     assert lines[0]["task"] == "task"
     assert lines[-1]["prompt_tokens"] == 20
 
@@ -240,7 +240,7 @@ def test_reminders_follow_all_tool_results_at_exact_turns(tmp_path):
         assert f"{remaining} model calls remain" in req[-1]["content"]
         assert [m["role"] for m in req[-4:]] == ["assistant", "tool", "tool", "user"]
         assert {m["tool_call_id"] for m in req[-3:-1]} == {c["id"] for c in req[-4]["tool_calls"]}
-    rows = [json.loads(l) for l in (tmp_path / "enabled.jsonl").read_text().splitlines()]
+    rows = [json.loads(line) for line in (tmp_path / "enabled.jsonl").read_text().splitlines()]
     assert rows[0]["budget_reminders"] is True
     reminders = [r for r in rows if r["type"] == "budget_reminder"]
     assert [(r["turn"], r["remaining"]) for r in reminders] == [(21, 20), (36, 5)]
@@ -269,7 +269,7 @@ def test_default_off_preserves_original_conversation(tmp_path):
         )
         assert result.budget_reminders_sent == 0
         assert all(m["role"] != "user" for req in llm.requests for m in req[2:])
-        rows = [json.loads(l) for l in (tmp_path / f"{name}.jsonl").read_text().splitlines()]
+        rows = [json.loads(line) for line in (tmp_path / f"{name}.jsonl").read_text().splitlines()]
         assert all(r["type"] != "budget_reminder" for r in rows)
     assert implicit.requests == explicit.requests
 
@@ -310,7 +310,7 @@ def test_reminder_is_logged_before_a_failed_request(tmp_path):
             run_id="interrupted",
             budget_reminders=True,
         )
-    rows = [json.loads(l) for l in (tmp_path / "interrupted.jsonl").read_text().splitlines()]
+    rows = [json.loads(line) for line in (tmp_path / "interrupted.jsonl").read_text().splitlines()]
     assert rows[-2]["type"] == "budget_reminder" and rows[-2]["turn"] == 21
     assert rows[-1]["type"] == "result" and rows[-1]["stop_reason"] == "error"
     assert rows[-1]["turns"] == 20
@@ -337,7 +337,7 @@ def test_finish_submits_summary_without_running_a_command(tmp_path):
     assert result.finished and result.turns == 1 and result.stop_reason == "finish"
     assert result.final_message == "No changes needed" and result.patch == ""
     assert [t["function"]["name"] for t in llm.tool_definitions[0]] == ["bash", "finish"]
-    rows = [json.loads(l) for l in (tmp_path / "finish.jsonl").read_text().splitlines()]
+    rows = [json.loads(line) for line in (tmp_path / "finish.jsonl").read_text().splitlines()]
     assert rows[0]["explicit_finish"] is True
     assert rows[1]["tools"][0]["id"] == "end"
     assert "Submission accepted" in rows[1]["tools"][0]["output"]
@@ -358,7 +358,7 @@ def test_text_reply_in_finish_mode_gets_feedback_then_can_submit(tmp_path):
     assert result.finished and result.turns == 2
     feedback = llm.requests[1][-1]
     assert feedback["role"] == "user" and "does not submit" in feedback["content"]
-    rows = [json.loads(l) for l in (tmp_path / "feedback.jsonl").read_text().splitlines()]
+    rows = [json.loads(line) for line in (tmp_path / "feedback.jsonl").read_text().splitlines()]
     assert [r["type"] for r in rows] == ["meta", "turn", "finish_required", "turn", "result"]
     assert rows[2]["turn"] == 2 and rows[2]["message"] == feedback
 

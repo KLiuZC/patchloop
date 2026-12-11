@@ -32,7 +32,9 @@ def repository(tmp_path):
 
 @pytest.fixture
 def client(tmp_path):
-    with TestClient(create_app(tmp_path / "data" / "tasks.sqlite3")) as client:
+    with TestClient(
+        create_app(tmp_path / "data" / "tasks.sqlite3"), base_url="http://localhost"
+    ) as client:
         yield client
 
 
@@ -43,6 +45,18 @@ def payload(repository, **overrides):
         "verification_command": "python -m pytest -q",
         **overrides,
     }
+
+
+@pytest.mark.parametrize("host", ["127.0.0.1:8000", "localhost:8123"])
+def test_api_accepts_loopback_hosts(client, host):
+    assert client.get("/tasks", headers={"Host": host}).status_code == 200
+
+
+@pytest.mark.parametrize("host", ["workbench.example", "localhost.example:8000"])
+def test_api_rejects_other_hosts_before_creating_tasks(client, repository, host):
+    response = client.post("/tasks", headers={"Host": host}, json=payload(repository))
+    assert response.status_code == 400
+    assert client.get("/tasks").json()["items"] == []
 
 
 def test_submit_and_query_freeze_git_base_without_running_commands(
@@ -85,14 +99,14 @@ def test_submit_and_query_freeze_git_base_without_running_commands(
 def test_task_survives_app_restart_and_changed_working_directory(tmp_path, repository, monkeypatch):
     db_path = tmp_path / "data" / "tasks.sqlite3"
     monkeypatch.chdir(repository)
-    with TestClient(create_app(db_path)) as first:
+    with TestClient(create_app(db_path), base_url="http://localhost") as first:
         command = "test 'foo ' = foo\\ "
         response = first.post("/tasks", json=payload("example", verification_command=command))
         assert response.status_code == 201
         record = response.json()
         assert record["verification_command"] == command
     monkeypatch.chdir(tmp_path)
-    with TestClient(create_app(db_path)) as restarted:
+    with TestClient(create_app(db_path), base_url="http://localhost") as restarted:
         response = restarted.get(f"/tasks/{record['task_id']}")
         assert response.status_code == 200 and response.json() == record
     with sqlite3.connect(db_path) as connection:

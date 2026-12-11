@@ -1,12 +1,11 @@
 import json
 import subprocess
-from pathlib import Path
 from types import SimpleNamespace
 
 import pytest
 
-import patchloop.environment as environment
 import patchloop.eval as evaluation
+from patchloop import environment
 from patchloop.environment_probe import inspect_environment, restrict_history, scan_files
 from patchloop.sandbox import CommandResult, DockerRunner
 
@@ -184,7 +183,8 @@ def test_preflight_command_does_not_initialize_model_or_load_provider_secrets(
     tmp_path, monkeypatch
 ):
     from typer.testing import CliRunner
-    import patchloop.cli as cli
+
+    from patchloop import cli
 
     monkeypatch.setattr(cli, "LLM", lambda *a: pytest.fail("no model client during preflight"))
     monkeypatch.setattr(
@@ -250,7 +250,8 @@ def test_environment_failure_does_not_become_a_model_failure_or_inflate_rate(tmp
 
 def test_eval_cli_returns_failure_for_incomplete_environment_checks(monkeypatch):
     from typer.testing import CliRunner
-    import patchloop.cli as cli
+
+    from patchloop import cli
 
     monkeypatch.setattr(cli, "load_dotenv", lambda: None)
     monkeypatch.setattr(cli, "LLM", lambda *a: object())
@@ -261,6 +262,7 @@ def test_eval_cli_returns_failure_for_incomplete_environment_checks(monkeypatch)
     assert result.exit_code == 2
 
 
+@pytest.mark.docker
 @pytest.mark.parametrize(
     "number,base_commit,source_path,verify",
     [

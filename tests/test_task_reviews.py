@@ -46,7 +46,7 @@ def forbid_execution(monkeypatch):
 
 @pytest.fixture
 def client(tmp_path):
-    with TestClient(create_app(tmp_path / "tasks.sqlite3")) as client:
+    with TestClient(create_app(tmp_path / "tasks.sqlite3"), base_url="http://localhost") as client:
         yield client
 
 
@@ -257,7 +257,9 @@ def test_append_only_decisions_survive_restart_without_changing_execution_or_art
     expected_history = [first["review"], second["review"]]
     assert history(client, task) == expected_history
 
-    with TestClient(create_app(client.app.state.task_store.path)) as restarted:
+    with TestClient(
+        create_app(client.app.state.task_store.path), base_url="http://localhost"
+    ) as restarted:
         assert history(restarted, task) == expected_history
         assert state(restarted, task) == second["current"]
         assert restarted.get(f"/tasks/{task.task_id}").json() == detail_before
@@ -304,7 +306,10 @@ def race_reviews(database, task, bodies):
     """Use independent app/store instances against the same SQLite database."""
     barrier = Barrier(len(bodies))
     with ExitStack() as stack:
-        clients = [stack.enter_context(TestClient(create_app(database))) for _ in bodies]
+        clients = [
+            stack.enter_context(TestClient(create_app(database), base_url="http://localhost"))
+            for _ in bodies
+        ]
 
         def send(pair):
             client, body = pair
@@ -857,7 +862,7 @@ def test_v4_migration_preserves_existing_rows_results_and_is_reentrant(tmp_path)
     migrated = TaskStore(database)
     migrated.initialize()
     migrated.initialize()
-    with TestClient(create_app(database)) as client:
+    with TestClient(create_app(database), base_url="http://localhost") as client:
         for task_id, expected in expected_records.items():
             assert client.get(f"/tasks/{task_id}").json() == expected
         assert state(client, completed)["status"] == "pending"
@@ -867,7 +872,7 @@ def test_v4_migration_preserves_existing_rows_results_and_is_reentrant(tmp_path)
         first_body = submission(client, completed)
         accepted = post(client, completed, first_body)
     migrated.initialize()
-    with TestClient(create_app(database)) as restarted:
+    with TestClient(create_app(database), base_url="http://localhost") as restarted:
         assert history(restarted, completed) == [accepted["review"]]
         assert post(restarted, completed, first_body, expected=200)["review"] == accepted["review"]
         assert (

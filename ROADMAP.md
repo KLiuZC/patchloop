@@ -2,7 +2,7 @@
 
 [项目首页](README.md) · [实验索引](EXPERIMENTS.md) · [架构与运行机制](docs/architecture.md)
 
-更新日期：2026-10-19。本文维护当前能力、下一阶段范围和验收标准。逐步实现经过、当时的测试数量和提交记录保存在[开发历史](docs/history/development-through-2026-10-10.md)，实验结果以对应报告为准。
+更新日期为 2026-12-12。M1–M4 的实现与验收记录见[开发历史](docs/history/development-through-2026-10-10.md)。
 
 ## 当前状态
 
@@ -18,35 +18,23 @@ patchloop 定位为可验证的代码修复工作台：从明确问题和固定�
 | M3：GitHub 问题输入 | Issue 快照、固定版本下载、关联任务创建 | [M3 验收](evals/reports/github-issue-flask6146-smoke/README.md) |
 | M4：GitHub PR 交付 | 离线预览、远端检查、明确确认、推送与恢复 | [M4 验收](evals/reports/github-pr-publish-demo-smoke/README.md) |
 
-M1–M4 均已合并到 `main`。当前面向本机单用户、单 worker；运行镜像与验证命令需预先准备。公开部署、多用户权限、任务取消及总时限仍未实现。完整边界见[项目首页](README.md#当前边界)。
+M1–M4 均已合并到 `main`。当前支持本机单用户、单 worker。运行前需准备镜像和验证命令。使用范围见[项目首页](README.md#当前边界)。
 
 ## 已完成：评测环境隔离与三题复验
 
 历史 xarray 轨迹读取了镜像缓存中的新版源码。本阶段完成缓存遮蔽、单提交 Git 历史、首次模型请求前的环境检查，以及三题的环境与 gold 预检。2026-10-13～14 按[固定配置](evals/profiles/xarray3-isolation/README.md)完成 10 遍、30 次求解，2026-10-17 归档官方判卷、日志与轨迹证据，见[复验报告](evals/reports/xarray3-isolation/README.md)。
 
-DeepSeek 基线 4/9、提醒 6/9、提醒 + finish 6/9；GLM 基线 1/3。后续 DeepSeek 对照继续使用仅提醒配置，finish 保持默认关闭。三道题的重复结果不代表新题泛化；其他 27 题和镜像仍需独立审计，历史成绩与新结果分别展示。
+DeepSeek 基线 4/9、提醒 6/9、提醒 + finish 6/9，GLM 基线 1/3。后续 DeepSeek 对照使用仅提醒配置。其余 27 题及镜像仍待审计。
 
-环境隔离分支已合并至 `main`，修复提交为 `27eafd6`。能力实验优先围绕仓库外搜索、编辑和收尾行为制定命令策略与结构化工具对照；不直接根据这三题的官方断言编写特例。产品侧任务控制按下面的范围单独推进，新的模型运行另行确定题单与预算。
+提交 `27eafd6` 将预检升级至 v2，修复了 Git 忽略的判卷材料和特殊路径漏检。十遍复验仍按 v1 配置归档，新实验使用新配置。[预检修复记录](evals/reports/environment-isolation/README.md#v2-忽略文件漏检修复)
 
-2026-10-19 合并前修复：预检升级至 v2，补上被 Git 忽略的判卷材料及特殊路径漏检，见[修复记录](evals/reports/environment-isolation/README.md#v2-忽略文件漏检修复)。十遍 v1 实验原始结果与哈希保持不变；新实验需另建配置，不能继续使用旧冻结计划混跑。
+## 命令策略与评测准备
 
-## 当前阶段：命令策略执行与记录
+命令策略和 A/B 预检代码已合入 `main`。`agent eval` 的 Agent 模式支持 `off`、`audit` 和 `enforce`，默认 `off`。开启后会记录策略版本、判定、实际拦截和未知请求。未知命令仍会执行并留档。[命令策略说明](docs/command-policy.md)
 
-`feat/command-policy` 分支已实现独立判定器及执行层，`agent eval` 的 Agent 模式支持 `--command-policy off|audit|enforce`，默认关闭。策略启用时保存逐次判定、实际拦截与未知请求计数，并将版本和上下文纳入记录；拒绝反馈不增加模型预算。网页、worker 与其他 CLI 修复入口没有开放此开关。支持范围、[56 条开发样例](evals/profiles/command-policy/cases.json)及执行层验收见[策略说明](docs/command-policy.md)。
+v3 对同一批 985 条历史请求的分类为 711 条允许、66 条拟拦截、208 条未知。策略效果将在新题上用实际模型运行验证。[离线检查记录](EXPERIMENTS.md#命令策略离线检查)
 
-纯判定、执行层和轨迹测试及 Docker 冒烟已完成。[首轮离线检查](evals/reports/command-policy-offline-v1/README.md)识别了 29 次有限 Git 查询的范围风险，随后新增基于初始历史隔离证明的元数据例外。[v2 同输入对照](evals/reports/command-policy-offline-v2/README.md)中，985 条请求由 689 允许／95 拟拦截／201 未知变为 711／66／208；仅原风险集合发生变化，原 66 条明确限制保留。两版报告和旧模型数据均不覆盖。
-
-功能复查发现的三处命令边界漏判和两处离线输入校验缺口已修复，判定器升级为 v3；见 [v3 修复与对照](evals/reports/command-policy-offline-v3/README.md)。同 985 条历史请求分类保持不变，新增回归覆盖旧数据中未出现的问题，不能把统计不变理解为原规则没有缺陷。
-
-已建立[六题 A/B 准备草案](evals/profiles/command-policy-ab6/README.md)：pytest、Requests、Sphinx 各两道候选题，off／enforce 各三遍，共 36 次求解。候选来自本地快照的元数据抽样，排除已记录使用的题目。无模型准备入口、判卷证据校验及异常／重试用量记录已实现；六个候选镜像、真实预检和费用确认仍未完成，不能将草案当作可运行的冻结配置。下一步从首题镜像开始验收，再固定执行计划与模型启动器。
-
-首题本地构建后的标签差异、权限整理提交和镜像文件 stat 差异已补兼容处理，严格的源码与索引检查保留。`requests-1724` 的独立规范化通过，完整环境预检因 Python 2.7 与当前探针不兼容而停止；[检查记录](evals/reports/command-policy-ab6-preflight/README.md)不计为模型实验成绩。下一步先处理该环境不适用问题，再继续六题准备。
-
-后续[构建前筛查](evals/reports/command-policy-ab6-environment-screening/README.md)覆盖原排序的全部 33 道候选。第一备用 `requests-5414` 使用 Python 3.9 配方；Requests 的非 editable 安装副本、Sphinx 构建中的文件改写仍需实际核对，不能只凭解释器版本就继续全量构建。筛查时未换题、未改隔离规则、未运行模型。
-
-现已创建[第二版草案](evals/profiles/command-policy-ab6/revision-r2.md)，按同层原顺序将 `requests-1724` 替换为 `requests-5414`，同步数据哈希、题单及独立的 `plan2` 运行编号。其余五题、原排名和固定分母不变，旧草案与首题证据保留。当前等待人工单题构建，再执行无模型预检；不批量构建、不调用模型。
-
-默认仍关闭策略，未知命令仍执行并记录；离线对照不能证明模型提分或省钱，策略不替代 Docker 隔离，结构化工具另做后续对照。每次功能实现后先做代码复审、修复和回归，再报告结果；分支合并是独立操作。
+六题 A/B 仍处于准备阶段。首题 `requests-1724` 的完整预检停在 Python 2.7 探针兼容问题。第二版草案按原分层候补顺序换为 `requests-5414`，待验证镜像、基线和 gold 判卷。当前已有 0 题通过完整预检，0 次模型运行。[首题预检](evals/reports/command-policy-ab6-preflight/README.md) · [候选筛查](evals/reports/command-policy-ab6-environment-screening/README.md) · [第二版草案](evals/profiles/command-policy-ab6/revision-r2.md)
 
 ## 后续阶段：任务控制
 
@@ -92,9 +80,3 @@ DeepSeek 基线 4/9、提醒 6/9、提醒 + finish 6/9；GLM 基线 1/3。后续
 - 运行、验证、审查与发布状态分别保存，旧报告、失败记录和证据保持可追溯。
 - 每项独立功能使用单独分支。阶段完成后检查实现、相关测试与文档，再提交和合并。
 - 数据库升级保留既有任务与证据；多 worker 或多人部署需要另行设计任务所有权、调度租约、权限及资源配额。
-
-## 设计参考与历史记录
-
-DevFlow-AI 的参考价值在于研发上下文、对话入口、知识检索和协作流程。patchloop 围绕实际改码、独立验证和受控交付发展，按任务证据选择需要补充的能力。
-
-此前对本地 DevFlow 副本的对照分析、M1–M4 实现步骤和合并记录见[开发历史](docs/history/development-through-2026-10-10.md)。其中的阶段状态属于记录时点，当前计划以本文为准。

@@ -3,7 +3,6 @@ import os
 import sqlite3
 import subprocess
 from pathlib import Path
-from typing import List, Optional
 from uuid import UUID
 
 import typer
@@ -61,11 +60,11 @@ def worker_command(
     db: Path = typer.Option(
         Path("data/tasks.sqlite3"), "--db", help="Same SQLite database used by agent serve."
     ),
-    artifacts: Optional[Path] = typer.Option(
+    artifacts: Path | None = typer.Option(
         None, "--artifacts", help="Default: task-runs beside the database."
     ),
     once: bool = typer.Option(False, "--once", help="Process at most one queued task, then exit."),
-    task_id: Optional[UUID] = typer.Option(
+    task_id: UUID | None = typer.Option(
         None, "--task-id", help="Process only this queued task, then exit."
     ),
 ):
@@ -95,26 +94,26 @@ def worker_command(
 @app.command("run")
 def run_command(
     task: str = typer.Option(..., "--task", "-t", help="What the agent should do."),
-    workdir: Optional[Path] = typer.Option(
+    workdir: Path | None = typer.Option(
         None,
         "--workdir",
         "-w",
         help="Repository on this machine (default: current directory; mounted into the container in docker mode).",
     ),
     sandbox: str = typer.Option(
-        "local", "--sandbox", "-s", help="Where commands run: local or docker."
+        "docker", "--sandbox", "-s", help="Where commands run: docker or local."
     ),
-    image: Optional[str] = typer.Option(None, "--image", help="Docker image (docker mode)."),
-    container_dir: Optional[str] = typer.Option(
+    image: str | None = typer.Option(None, "--image", help="Docker image (docker mode)."),
+    container_dir: str | None = typer.Option(
         None,
         "--container-dir",
         help="Working directory inside the container (default: /work when --workdir is mounted, else /testbed).",
     ),
-    platform: Optional[str] = typer.Option(
+    platform: str | None = typer.Option(
         None, "--platform", help="Docker platform, e.g. linux/amd64."
     ),
     provider: str = typer.Option("glm", "--provider", "-p", help="One of: " + ", ".join(PROVIDERS)),
-    model: Optional[str] = typer.Option(
+    model: str | None = typer.Option(
         None, "--model", "-m", help="Override the provider's default model."
     ),
     max_turns: int = typer.Option(30, "--max-turns", help="Stop after this many model calls."),
@@ -141,6 +140,7 @@ def run_command(
             workdir=container_dir or ("/work" if workdir else "/testbed"),
             mount=workdir,
             platform=platform,
+            hardened=workdir is not None,
         )
     else:
         raise typer.BadParameter("expected 'local' or 'docker'", param_hint="--sandbox")
@@ -200,7 +200,7 @@ def repair_command(
     task_id: str = typer.Option(
         "repair-run", "--task-id", help="Stable name for this repair attempt."
     ),
-    base_sha: Optional[str] = typer.Option(
+    base_sha: str | None = typer.Option(
         None, "--base-sha", help="Commit to repair; defaults to HEAD."
     ),
     verify: str = typer.Option(
@@ -209,16 +209,16 @@ def repair_command(
     artifacts: Path = typer.Option(
         Path("repair-runs"), "--artifacts", help="Directory for task artifacts."
     ),
-    sandbox: str = typer.Option("local", "--sandbox", help="Where commands run: local or docker."),
-    image: Optional[str] = typer.Option(
+    sandbox: str = typer.Option("docker", "--sandbox", help="Where commands run: docker or local."),
+    image: str | None = typer.Option(
         None, "--image", help="Docker image for local repair and verification."
     ),
-    platform: Optional[str] = typer.Option(
+    platform: str | None = typer.Option(
         None, "--platform", help="Docker platform, e.g. linux/amd64."
     ),
     memory: str = typer.Option("2g", "--memory", help="Docker memory limit."),
     provider: str = typer.Option("glm", "--provider", "-p", help="One of: " + ", ".join(PROVIDERS)),
-    model: Optional[str] = typer.Option(
+    model: str | None = typer.Option(
         None, "--model", "-m", help="Override the provider's default model."
     ),
     max_model_calls: int = typer.Option(30, "--max-model-calls"),
@@ -267,6 +267,7 @@ def repair_command(
             mount_target="/work",
             platform=platform,
             memory=memory,
+            hardened=True,
         )
 
     task = RepairTask(
@@ -306,7 +307,7 @@ def repair_swebench_command(
     provider: str = typer.Option(
         "deepseek", "--provider", "-p", help="One of: " + ", ".join(PROVIDERS)
     ),
-    model: Optional[str] = typer.Option(
+    model: str | None = typer.Option(
         None, "--model", "-m", help="Override the provider's default model."
     ),
     memory: str = typer.Option("3g", "--memory"),
@@ -319,7 +320,7 @@ def repair_swebench_command(
         "--judge/--no-judge",
         help="Grade the saved patch with the official harness after repair.",
     ),
-    harness_dir: Optional[Path] = typer.Option(
+    harness_dir: Path | None = typer.Option(
         None, "--harness-dir", help="Official harness work directory ($SWEBENCH_WORKDIR)."
     ),
     judge_timeout: int = typer.Option(
@@ -395,7 +396,7 @@ def repair_judge_command(
         file_okay=False,
         help="Existing task directory containing task.json and patch.diff.",
     ),
-    harness_dir: Optional[Path] = typer.Option(
+    harness_dir: Path | None = typer.Option(
         None,
         "--harness-dir",
         help="Official harness work directory ($SWEBENCH_WORKDIR, default ~/code/swebench-work).",
@@ -455,16 +456,16 @@ def eval_command(
     run_id: str = typer.Option(
         ..., "--run-id", "-r", help="Names the results directory evals/results/<run-id>."
     ),
-    instances: Optional[List[str]] = typer.Option(
+    instances: list[str] | None = typer.Option(
         None, "--instance", "-i", help="Instance id (repeatable)."
     ),
-    instances_file: Optional[Path] = typer.Option(
+    instances_file: Path | None = typer.Option(
         None, "--instances-file", "-f", help="File with one instance id per line."
     ),
     mode: str = typer.Option("agent", "--mode", help="agent or single-shot."),
     dataset: str = typer.Option(DEFAULT_DATASET, "--dataset", help="HuggingFace dataset id."),
     provider: str = typer.Option("glm", "--provider", "-p", help="One of: " + ", ".join(PROVIDERS)),
-    model: Optional[str] = typer.Option(
+    model: str | None = typer.Option(
         None, "--model", "-m", help="Override the provider's default model."
     ),
     max_turns: int = typer.Option(40, "--max-turns"),
@@ -486,7 +487,7 @@ def eval_command(
         "--command-policy",
         help="Agent mode only: off, audit (record only), or enforce (block known violations).",
     ),
-    harness_dir: Optional[Path] = typer.Option(
+    harness_dir: Path | None = typer.Option(
         None,
         "--harness-dir",
         help="Where the harness writes logs and finds swe-bench-tasks ($SWEBENCH_WORKDIR, default ~/code/swebench-work).",
@@ -661,10 +662,10 @@ def subset_command(
     size: int = typer.Option(30, "--size"),
     seed: int = typer.Option(1, "--seed"),
     cap: int = typer.Option(7, "--cap", help="Max instances per repository."),
-    repo: Optional[List[str]] = typer.Option(
+    repo: list[str] | None = typer.Option(
         None, "--repo", help="Allowed repository (repeatable). Default: pure-Python repos."
     ),
-    exclude_file: Optional[List[Path]] = typer.Option(
+    exclude_file: list[Path] | None = typer.Option(
         None, "--exclude-file", "-x", help="Ids to leave out (repeatable), e.g. the dev set."
     ),
     dataset: str = typer.Option(DEFAULT_DATASET, "--dataset"),

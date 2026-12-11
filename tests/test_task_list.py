@@ -13,7 +13,7 @@ from patchloop.api.models import TaskRecord
 
 @pytest.fixture
 def client(tmp_path):
-    with TestClient(create_app(tmp_path / "tasks.sqlite3")) as client:
+    with TestClient(create_app(tmp_path / "tasks.sqlite3"), base_url="http://localhost") as client:
         yield client
 
 
@@ -84,7 +84,7 @@ def test_legacy_timestamp_migration_preserves_records_and_corrects_order(client)
         )
         db.execute("PRAGMA user_version=3")
     before = {task_id: client.get(f"/tasks/{task_id}").json() for task_id in (older, newer)}
-    with TestClient(create_app(db_path)) as restarted:
+    with TestClient(create_app(db_path), base_url="http://localhost") as restarted:
         page = restarted.get("/tasks").json()
         assert [item["task_id"] for item in page["items"]] == [newer, older]
         for task_id in (older, newer):
@@ -158,7 +158,9 @@ def test_existing_cursor_survives_api_restart(client):
     for number in range(1, 4):
         add_task(client, number)
     page = client.get("/tasks", params={"limit": 1}).json()
-    with TestClient(create_app(client.app.state.task_store.path)) as restarted:
+    with TestClient(
+        create_app(client.app.state.task_store.path), base_url="http://localhost"
+    ) as restarted:
         response = restarted.get("/tasks", params={"cursor": page["next_cursor"]})
         assert response.status_code == 200
         assert len(response.json()["items"]) == 2

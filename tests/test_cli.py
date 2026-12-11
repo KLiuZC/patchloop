@@ -3,7 +3,7 @@ from types import SimpleNamespace
 import pytest
 from typer.testing import CliRunner
 
-import patchloop.cli as cli
+from patchloop import cli
 
 
 @pytest.mark.parametrize(
@@ -35,7 +35,7 @@ def test_cli_forwards_reminders(monkeypatch, tmp_path, flag, expected, command):
             )
 
         monkeypatch.setattr(cli, "run", fake_run)
-        args = ["run", "-w", str(tmp_path), "-t", "task", *flag]
+        args = ["run", "--sandbox", "local", "-w", str(tmp_path), "-t", "task", *flag]
     else:
         monkeypatch.setattr(cli, "load_instances", lambda *a: [{"instance_id": "x__y-1"}])
         monkeypatch.setattr(cli, "_print_summary", lambda *a: None)
@@ -49,6 +49,24 @@ def test_cli_forwards_reminders(monkeypatch, tmp_path, flag, expected, command):
     result = CliRunner().invoke(cli.app, args)
     assert result.exit_code == 0, result.output
     assert seen == [expected]
+
+
+@pytest.mark.parametrize(
+    "command,args", [("run", ["--task", "fix"]), ("repair", ["--goal", "fix"])]
+)
+def test_cli_defaults_to_docker_and_checks_image_before_model(monkeypatch, tmp_path, command, args):
+    monkeypatch.setattr(cli, "load_dotenv", lambda: None)
+    monkeypatch.setattr(
+        cli, "LocalRunner", lambda *a: pytest.fail("must not run on the host by default")
+    )
+    monkeypatch.setattr(
+        cli, "LLM", lambda *a: pytest.fail("must validate Docker configuration first")
+    )
+    if command == "repair":
+        args += ["--repo", str(tmp_path)]
+    result = CliRunner().invoke(cli.app, [command, *args])
+    assert result.exit_code == 2
+    assert "--image is required in docker mode" in result.output
 
 
 @pytest.mark.parametrize("option", ["--budget-reminders", "--explicit-finish"])
@@ -175,6 +193,7 @@ def test_serve_rejects_invalid_port():
 
 def test_worker_cli_forwards_target_database_and_single_task(monkeypatch, tmp_path):
     from uuid import uuid4
+
     import patchloop.worker as module
 
     seen = []

@@ -1,5 +1,5 @@
-import subprocess
 import json
+import subprocess
 from types import SimpleNamespace
 
 import pytest
@@ -52,6 +52,11 @@ def test_local_timeout_kills_command(tmp_path):
     assert "timed out" in LocalRunner(tmp_path).run("sleep 5", timeout=1)
 
 
+def test_local_exit_137_without_deadline_is_not_a_timeout(tmp_path):
+    result = LocalRunner(tmp_path).run_result("exit 137", timeout=10)
+    assert result.exit_code == 137 and not result.timed_out
+
+
 def test_local_diff_returns_staged_and_unstaged_changes(tmp_path):
     _git_repo(tmp_path)
     runner = LocalRunner(tmp_path)
@@ -79,33 +84,116 @@ def test_local_diff_outside_git_is_empty(tmp_path):
     assert LocalRunner(tmp_path).diff() == ""
 
 
+def test_collected_binary_patch_applies_to_a_clean_checkout(tmp_path):
+    _git_repo(tmp_path)
+    image = tmp_path / "file.bin"
+    data = bytes(range(256))
+    image.write_bytes(data)
+    patch = LocalRunner(tmp_path).diff()
+    assert "GIT binary patch" in patch
+    image.unlink()
+    subprocess.run(["git", "apply", "-"], cwd=tmp_path, input=patch, text=True, check=True)
+    assert image.read_bytes() == data
+
+
+def test_hardened_docker_uses_a_non_root_user_and_resource_limits(tmp_path, monkeypatch):
+    commands = []
+    monkeypatch.setattr("patchloop.sandbox.os.getuid", lambda: 1001)
+    monkeypatch.setattr("patchloop.sandbox.os.getgid", lambda: 1002)
+
+    def run(argv, **kwargs):
+        commands.append(argv)
+        return subprocess.CompletedProcess(argv, 0, "", "")
+
+    def exec_(argv, **kwargs):
+        commands.append(argv)
+        return subprocess.CompletedProcess(argv, 0, "", "")
+
+    monkeypatch.setattr("patchloop.sandbox.subprocess.run", run)
+    runner = DockerRunner(
+        "test-image", mount=tmp_path, workdir="/work/subdir", mount_target="/work", hardened=True
+    )
+    monkeypatch.setattr(runner, "_exec", exec_)
+    with runner:
+        start, init = commands
+        for flag, value in {
+            "--network": "none",
+            "--cap-drop": "ALL",
+            "--security-opt": "no-new-privileges",
+            "--pids-limit": "256",
+            "--user": "1001:1002",
+            "--env": "HOME=/tmp",
+        }.items():
+            assert start[start.index(flag) + 1] == value
+        assert init[-2:] == ["safe.directory", "/work"]
+
+
+@pytest.mark.parametrize(
+    "code, stderr, timed_out",
+    [
+        (137, "", False),
+        (124, "", False),
+        (137, "timeout: sending signal KILL to command 'bash'\n", True),
+        (125, "docker exec failed\n", False),
+    ],
+)
+def test_docker_timeout_uses_watchdog_diagnostic(monkeypatch, code, stderr, timed_out):
+    runner = DockerRunner("test-image")
+    runner._started = True
+    output = "timeout: sending signal KILL to command 'bash'\n"
+
+    def exec_(argv, timeout, merge):
+        assert not merge
+        return subprocess.CompletedProcess(argv, code, output, stderr)
+
+    monkeypatch.setattr(runner, "_exec", exec_)
+    result = runner.run_result("command", timeout=1)
+    assert result.exit_code == code and result.timed_out == timed_out
+    assert result.output == output + ("" if timed_out else stderr)
+
+
+def test_docker_client_deadline_preserves_partial_output(monkeypatch):
+    runner = DockerRunner("test-image")
+    runner._started = True
+
+    def exec_(argv, **kwargs):
+        raise subprocess.TimeoutExpired(argv, 1, output="partial")
+
+    monkeypatch.setattr(runner, "_exec", exec_)
+    result = runner.run_result("command", timeout=1)
+    assert result.output == "partial" and result.timed_out
+
+
 # ---------------------------------------------------------------- docker
 
-needs_docker = pytest.mark.skipif(not _docker_available(), reason="docker is not running")
 TOY_IMAGE = "patchloop-toy"
 
 
-@needs_docker
-@pytest.mark.skipif(
-    not _image_present(TOY_IMAGE),
-    reason=f"{TOY_IMAGE} not built (docker build -t patchloop-toy examples/toy_image)",
-)
+@pytest.fixture(scope="module")
+def toy_docker():
+    if not _docker_available():
+        pytest.skip("docker is not running")
+    if not _image_present(TOY_IMAGE):
+        pytest.skip(f"{TOY_IMAGE} not built (docker build -t patchloop-toy examples/toy_image)")
+
+
+@pytest.mark.docker
+@pytest.mark.usefixtures("toy_docker")
 def test_docker_runs_commands_and_cleans_up():
     with DockerRunner(TOY_IMAGE, workdir="/tmp") as runner:
         assert runner.run("pwd", timeout=10).strip() == "/tmp"
         out = runner.run("echo out; echo err >&2; exit 3", timeout=10)
         assert "out" in out and "err" in out and "[exit code 3]" in out
+        killed = runner.run_result("exit 137", timeout=10)
+        assert killed.exit_code == 137 and not killed.timed_out
         assert "timed out" in runner.run("sleep 5", timeout=1)
         name = runner.name
     gone = subprocess.run(["docker", "container", "inspect", name], capture_output=True)
     assert gone.returncode != 0
 
 
-@needs_docker
-@pytest.mark.skipif(
-    not _image_present(TOY_IMAGE),
-    reason=f"{TOY_IMAGE} not built (docker build -t patchloop-toy examples/toy_image)",
-)
+@pytest.mark.docker
+@pytest.mark.usefixtures("toy_docker")
 def test_docker_mounts_workdir_and_diffs(tmp_path):
     _git_repo(tmp_path)
     with DockerRunner(TOY_IMAGE, workdir="/work", mount=tmp_path) as runner:
@@ -114,8 +202,8 @@ def test_docker_mounts_workdir_and_diffs(tmp_path):
     assert (tmp_path / "f.txt").read_text() == "one\ntwo\n"
 
 
-@needs_docker
-@pytest.mark.skipif(not _image_present(TOY_IMAGE), reason=f"{TOY_IMAGE} not built")
+@pytest.mark.docker
+@pytest.mark.usefixtures("toy_docker")
 def test_docker_mount_root_can_differ_from_nested_workdir(tmp_path):
     _git_repo(tmp_path)
     nested = tmp_path / "subdir"
@@ -131,11 +219,12 @@ def test_docker_mount_root_can_differ_from_nested_workdir(tmp_path):
         assert "subdir/addition.txt" in runner.diff()
 
 
-@needs_docker
-@pytest.mark.skipif(not _image_present(TOY_IMAGE), reason=f"{TOY_IMAGE} not built")
+@pytest.mark.docker
+@pytest.mark.usefixtures("toy_docker")
 def test_repair_cli_verifies_nested_directory_in_docker(tmp_path, monkeypatch):
-    import patchloop.cli as cli
     from typer.testing import CliRunner
+
+    from patchloop import cli
 
     _git_repo(tmp_path)
     nested = tmp_path / "subdir"
@@ -174,9 +263,7 @@ def test_repair_cli_verifies_nested_directory_in_docker(tmp_path, monkeypatch):
             "--task-id",
             "nested",
             "--verify",
-            'test "$(cat f.txt)" = two',
-            "--sandbox",
-            "docker",
+            'test "$(id -u)" -ne 0 && test "$(cat f.txt)" = two',
             "--image",
             TOY_IMAGE,
             "--max-model-calls",

@@ -1,4 +1,4 @@
-> 历史文档快照，来源：`48010f8:ROADMAP.md`。仅调整相对链接。下文的“当前”“下一步”和分支状态均指记录时点；现状见[当前发展路线](../../ROADMAP.md)。
+> 历史文档，来源：`48010f8:ROADMAP.md`。公开版本保留 patchloop 的开发与验收记录。下文的“当前”“下一步”和分支状态均指记录时点；现状见[当前发展路线](../../ROADMAP.md)。
 
 # patchloop 发展路线
 
@@ -7,8 +7,6 @@
 ## 1. 目标与当前位置
 
 patchloop 的目标是一个可验证的代码修复工作台：用户提交仓库问题，系统在独立环境中生成补丁，展示验证证据，经人工审查后交付修改。后续接入 GitHub Issue、PR 和 CI，使修复能够进入实际研发流程。
-
-DevFlow-AI 是研发协作与分析平台，参考价值主要在仓库上下文、对话入口、运行记录、知识检索和动作草稿。patchloop 已有实际改码和独立测试能力，后续围绕这一能力补齐产品与协作流程。实施对象始终是 patchloop，DevFlow-AI 作为设计参考。
 
 当前已完成：
 
@@ -26,26 +24,6 @@ DevFlow-AI 是研发协作与分析平台，参考价值主要在仓库上下文
 - [两仓库修复集成验证](../../evals/reports/repair-real-task-smoke2/README.md)：RepairRunner 已在两个已有开发题上通过可见验证及官方判卷。这与上述 API/worker 的玩具任务验收分开记录。
 
 当前仍是本机单用户、单 worker 的系统。M1 至 M4 均已合并至 `main`，可以从公开 Issue 创建固定版本修复任务，经人工审查后交付本地分支。M4 在 `feat/github-delivery` 中已完成真实草稿 PR 发布验收；首版支持用户有写权限的同一公开仓库，不自动 fork 或合并 PR，开发分支已合并。停止 worker 不等于已有单任务取消接口；原始 `result.review_status` 保留修复快照，网页中的最新审查与交付状态通过独立接口读取。
-
-## 2. 对照 DevFlow-AI，差距在哪里
-
-比较依据是 2026-10-07 的本地 DevFlow-AI 副本、当前 patchloop 源码及已归档结果。DevFlow 副本没有根目录 Git 元数据，本次仅做静态源码核对，未验收其全栈运行或部署质量。
-
-| 维度 | DevFlow-AI 本地副本 | patchloop 当前状态 | 后续工作 |
-| --- | --- | --- | --- |
-| 代码修复与验证 | 主要通过只读工作区工具组织分析 | 能修改代码、生成补丁并独立验证 | 保留修复内核，持续用任务检验效果 |
-| 页面与可操作性 | 有对话、仓库、工作流、知识与动作草稿页面 | 已有任务工作台、Issue 入口、人工审查及 PR 发布预览/结果 | 按实际使用补充任务控制与运行体验 |
-| GitHub 上下文 | 有 Issue、PR、CI 同步与分析入口 | 已有公开 Issue 快照、固定版本仓库准备及来源关联任务 | 按实际需要补充 PR、CI 上下文 |
-| 人工确认与交付 | 有动作草稿及部分 GitHub 元数据写操作 | 已有受路径、版本和证据约束的本地交付及明确确认的 PR 发布 | 按需求扩展交付场景，保留批准与证据约束 |
-| 对话与知识 | 有 ChatAgent、RAG、记忆和 Skill 加载 | 单次修复目标与线性消息历史 | 按实际任务需要逐项加入 |
-| 多 Agent | Planner、专项分析、Observer、Synthesis 工作流 | 单 Agent 修复 | 先评估独立 reviewer 等具体收益 |
-| 质量证据 | 代码中有分析与检索评测入口 | 有修复判卷、对照实验和运行证据 | 保留两类评测的指标差异 |
-
-DevFlow 的分析工作流不等于已完成自动改码、测试和发布修复 PR。下文的 PR 交付是 patchloop 的目标能力，不能据此反推参考项目已实现同一条链路。
-
-源码核对到的 GitHub 写操作包括普通评论、创建/关闭 Issue 和添加标签；PR 普通评论不等于行级 review 或批准 PR。对话注册的工作区工具是列文件、读文件和搜索源码；系统另有用于获取代码的 checkout 同步及 PR 快照操作，不能把“对话工作区工具只读”扩大为“系统完全没有本地写入”。
-
-M1 至 M4 的当前实现已能演示 Issue 导入、网页提交、修复、结果查看、人工审查、本地交付和用户确认后的 GitHub 草稿 PR；M4 真实验收已归档并合并。若目标是覆盖 DevFlow 的知识、聊天和多 Agent 等全部功能面，还需更长期的独立建设。各阶段工作量不同，不按功能数量计算完成百分比，也不把四个里程碑理解成四次简单修改。
 
 ## 3. 产品主线
 
@@ -248,6 +226,3 @@ M4 的交付验收不要求自动合并到主分支。后续是否增加自动�
 - Issue 任务衔接：[issue_tasks.py](../../src/patchloop/api/issue_tasks.py)、[test_issue_tasks.py](../../tests/test_issue_tasks.py)。
 - 独立官方判卷：[judge.py](../../src/patchloop/repair/judge.py)；历史实验入口：[EXPERIMENTS.md](../../EXPERIMENTS.md)。
 - 网页工作台：[frontend/README.md](../../frontend/README.md)；真实模型验收：[task-ui-toy-smoke](../../evals/reports/task-ui-toy-smoke/README.md)。
-- DevFlow 页面参考：其本地副本的 `frontend/app/chat/page.tsx`、`workflow-runs/page.tsx`、`action-drafts/page.tsx`。页面存在及源码调用关系不替代全栈验收。
-- DevFlow 写操作边界：`backend/app/api/routes/action_drafts.py::_execute_github_draft` / `confirm_action_draft`，实际请求在 `backend/app/services/github/client.py`。
-- DevFlow 对话工具与分析工作流：`backend/app/api/routes/chat.py` 的工作区工具注册和专项执行器，编排入口为 `backend/app/services/agents/workflow_orchestrator.py::run_spec`。

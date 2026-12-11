@@ -4,31 +4,31 @@ import hashlib
 import json
 import socket
 import subprocess
-from datetime import datetime, timezone
+from datetime import UTC, datetime
 from pathlib import Path
 from uuid import uuid4
 
 import httpx
 import pytest
 from fastapi.testclient import TestClient
+from test_delivery import (
+    branches,
+    decide,
+    delivery_body,
+    files,
+    git,
+    post_delivery,
+    rev,
+    source_snapshot,
+)
+from test_delivery import client as client
+from test_delivery import make_candidate as make_candidate
+from test_delivery import repository as repository
+from test_repository_store import make_source
 
 from patchloop.api import create_app
 from patchloop.api import github_delivery as preview_module
 from patchloop.api.models import TaskSource
-from test_delivery import (
-    client,
-    repository,
-    make_candidate,
-    decide,
-    delivery_body,
-    post_delivery,
-    rev,
-    git,
-    files,
-    source_snapshot,
-    branches,
-)
-from test_repository_store import make_source
 
 
 @pytest.fixture(autouse=True)
@@ -69,7 +69,7 @@ def candidate_factory(make_candidate, repository):
                 repo_path=str(repository),
                 base_sha=rev(repository),
                 resolved_ref="main",
-                resolved_at=datetime.now(timezone.utc),
+                resolved_at=datetime.now(UTC),
             )
             if with_source
             else None
@@ -178,7 +178,9 @@ def test_repeat_and_restart_are_read_only_and_keep_the_plan_fingerprint(client, 
     assert first["plan"] == second["plan"]
     assert first["plan_sha256"] == second["plan_sha256"]
     assert first["checked_at"] != second["checked_at"]
-    with TestClient(create_app(client.app.state.task_store.path)) as restarted:
+    with TestClient(
+        create_app(client.app.state.task_store.path), base_url="http://localhost"
+    ) as restarted:
         restored = preview(restarted, candidate)
         assert restored.status_code == 200, restored.text
         assert restored.json()["plan_sha256"] == first["plan_sha256"]

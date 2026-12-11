@@ -9,9 +9,9 @@ import re
 import signal
 import subprocess
 import time
+from collections.abc import Callable
 from contextlib import contextmanager
 from pathlib import Path
-from typing import Callable
 from uuid import UUID, uuid4
 
 from .api.models import TaskRecord
@@ -116,6 +116,8 @@ def execute_task(record: TaskRecord, artifacts: Path) -> RepairResult:
             memory=f"{config.memory_mb}m",
             network="none",
             labels={"patchloop.task_id": str(record.task_id)},
+            hardened=True,
+            local_only=True,
         )
         runtime["containers"].append(runner.name)
         # RepairRunner has already initialized task.json before constructing a runner.
@@ -157,9 +159,10 @@ def _saved_result(task: TaskRecord) -> dict | None:
         if not all(isinstance(value, dict) for value in (summary, request, validation)):
             return None
         expected = task.to_repair_task().to_dict()
-        canonical = lambda value: json.dumps(
-            value, sort_keys=True, ensure_ascii=False, allow_nan=False
-        )
+
+        def canonical(value):
+            return json.dumps(value, sort_keys=True, ensure_ascii=False, allow_nan=False)
+
         if canonical(request) != canonical(expected):
             return None
         if (

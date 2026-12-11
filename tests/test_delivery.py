@@ -148,7 +148,8 @@ def repository(tmp_path):
 @pytest.fixture
 def client(tmp_path):
     with TestClient(
-        create_app(tmp_path / "tasks.sqlite3", deliveries_root=tmp_path / "deliveries")
+        create_app(tmp_path / "tasks.sqlite3", deliveries_root=tmp_path / "deliveries"),
+        base_url="http://localhost",
     ) as value:
         yield value
 
@@ -436,7 +437,8 @@ def test_replay_after_restart_does_not_create_another_commit_branch_or_record(
         body = {**body, "request_id": str(uuid4())}
 
     with TestClient(
-        create_app(client.app.state.task_store.path, deliveries_root=tmp_path / "deliveries")
+        create_app(client.app.state.task_store.path, deliveries_root=tmp_path / "deliveries"),
+        base_url="http://localhost",
     ) as restarted:
         replay = post_delivery(restarted, candidate, body, expected=200)
         assert replay == {"delivery": record, "replayed": True}
@@ -688,7 +690,8 @@ def test_concurrent_services_publish_only_one_record_and_branch(
 
     monkeypatch.setattr(delivery_module, "git", pause_after_checkout)
     with TestClient(
-        create_app(client.app.state.task_store.path, deliveries_root=tmp_path / "deliveries")
+        create_app(client.app.state.task_store.path, deliveries_root=tmp_path / "deliveries"),
+        base_url="http://localhost",
     ) as other:
         with ThreadPoolExecutor(max_workers=1) as pool:
             pending = pool.submit(post_delivery, client, candidate, first_body)
@@ -790,7 +793,8 @@ def test_preparing_record_recovers_already_published_commit_after_crash(
 
     monkeypatch.setattr(delivery_module.DeliveryService, "_prepare_and_publish", must_recover)
     with TestClient(
-        create_app(client.app.state.task_store.path, deliveries_root=tmp_path / "deliveries")
+        create_app(client.app.state.task_store.path, deliveries_root=tmp_path / "deliveries"),
+        base_url="http://localhost",
     ) as restarted:
         response = post_delivery(restarted, candidate, body, expected=200)
         assert response["replayed"] is True
@@ -1142,7 +1146,9 @@ def test_task_api_defaults_and_normalizes_policy_persisted_across_restart(
             ).fetchone()
             assert json.loads(row["path_policy_json"]) == submitted["path_policy"]
 
-    with TestClient(create_app(store.path, deliveries_root=tmp_path / "deliveries")) as restarted:
+    with TestClient(
+        create_app(store.path, deliveries_root=tmp_path / "deliveries"), base_url="http://localhost"
+    ) as restarted:
         for submitted in (default, explicit):
             response = restarted.get(f"/tasks/{submitted['task_id']}")
             assert response.status_code == 200, response.text
@@ -1207,7 +1213,9 @@ def test_v5_accepted_review_migrates_without_changing_historical_evidence_or_old
             dict(row) for row in connection.execute("SELECT * FROM task_reviews ORDER BY review_id")
         ]
 
-    with TestClient(create_app(store.path, deliveries_root=tmp_path / "deliveries")) as restarted:
+    with TestClient(
+        create_app(store.path, deliveries_root=tmp_path / "deliveries"), base_url="http://localhost"
+    ) as restarted:
         migrated_store = restarted.app.state.task_store
         with migrated_store._connection() as connection:
             assert connection.execute("PRAGMA user_version").fetchone()[0] == 10
@@ -1377,7 +1385,8 @@ def test_retry_fills_only_owned_empty_worktree_after_add_crash_and_preserves_use
             with TestClient(
                 create_app(
                     client.app.state.task_store.path, deliveries_root=tmp_path / "deliveries"
-                )
+                ),
+                base_url="http://localhost",
             ) as restarted:
                 response = post_delivery(restarted, candidate, body)
                 record = response["delivery"]
@@ -1436,7 +1445,8 @@ def test_preparing_delivery_rejects_changed_root_until_original_root_is_restored
     changed_root = tmp_path / "changed-deliveries"
 
     with TestClient(
-        create_app(client.app.state.task_store.path, deliveries_root=changed_root)
+        create_app(client.app.state.task_store.path, deliveries_root=changed_root),
+        base_url="http://localhost",
     ) as relocated:
         state = delivery_state(relocated, candidate)
         assert state["can_deliver"] is False and "configuration changed" in state["reason"]
@@ -1455,7 +1465,8 @@ def test_preparing_delivery_rejects_changed_root_until_original_root_is_restored
 
     monkeypatch.setattr(delivery_module, "git", reuse_recorded_commit)
     with TestClient(
-        create_app(client.app.state.task_store.path, deliveries_root=tmp_path / "deliveries")
+        create_app(client.app.state.task_store.path, deliveries_root=tmp_path / "deliveries"),
+        base_url="http://localhost",
     ) as restored:
         record = assert_completed(restored, candidate, post_delivery(restored, candidate, body))
         assert record["delivery_id"] == preparing["delivery_id"]

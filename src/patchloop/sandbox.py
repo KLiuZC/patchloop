@@ -4,9 +4,9 @@ import shlex
 import signal
 import subprocess
 import uuid
+from collections.abc import Callable
 from dataclasses import dataclass
 from pathlib import Path
-from typing import Callable
 
 GitCommand = Callable[[list[str]], subprocess.CompletedProcess]
 
@@ -37,9 +37,10 @@ def _collect_patch(git: GitCommand) -> str:
         return ""
     pathspec = [".", *_IGNORED_PATHS]
     git(["add", "-A", "--", *pathspec])
-    patch = git(["diff", "--cached", "--", *pathspec]).stdout
-    git(["reset", "-q", "--", "."])
-    return patch
+    try:
+        return git(["diff", "--cached", "--binary", "--", *pathspec]).stdout
+    finally:
+        git(["reset", "-q", "--", "."])
 
 
 class LocalRunner:
@@ -128,6 +129,7 @@ class DockerRunner:
         labels: dict[str, str] | None = None,
         hidden_paths: tuple[str, ...] = (),
         local_only: bool = False,
+        hardened: bool = False,
     ):
         self.image = image
         self.workdir = workdir
@@ -139,6 +141,7 @@ class DockerRunner:
         self.cpus = cpus
         self.network = network
         self.local_only = local_only
+        self.hardened = hardened
         for path in hidden_paths:
             if (
                 not path.startswith("/")
@@ -185,10 +188,16 @@ class DockerRunner:
             cmd += ["--platform", self.platform]
         if self.local_only:
             cmd += ["--pull", "never"]
-        if self.hidden_paths:
+        if self.hidden_paths or self.hardened:
             cmd += ["--cap-drop", "ALL", "--security-opt", "no-new-privileges"]
-            for path in self.hidden_paths:
-                cmd += ["--tmpfs", f"{path}:ro,nosuid,nodev,noexec,size=1m"]
+        if self.hardened:
+            uid, gid = os.getuid(), os.getgid()
+            if uid == 0:
+                raise RuntimeError("run patchloop as a non-root user with access to Docker")
+            # Match the checkout owner and give numeric users a writable HOME.
+            cmd += ["--user", f"{uid}:{gid}", "--env", "HOME=/tmp", "--pids-limit", "256"]
+        for path in self.hidden_paths:
+            cmd += ["--tmpfs", f"{path}:ro,nosuid,nodev,noexec,size=1m"]
         for key, value in self.labels.items():
             cmd += ["--label", f"{key}={value}"]
         if self.mount:
@@ -200,8 +209,9 @@ class DockerRunner:
         self._started = True
         # the repository may be owned by a different uid than the one running git
         try:
+            safe_directory = self.mount_target if self.hardened else "*"
             initialized = self._exec(
-                ["git", "config", "--global", "--add", "safe.directory", "*"], timeout=30
+                ["git", "config", "--global", "--add", "safe.directory", safe_directory], timeout=30
             )
             if initialized.returncode != 0:
                 raise RuntimeError(f"container initialization failed: {self.name}")
@@ -247,10 +257,34 @@ class DockerRunner:
     def run_result(self, cmd: str, timeout: int) -> CommandResult:
         if not self._started:
             raise RuntimeError("container is not running; call start() first")
-        proc = self._exec(
-            ["timeout", "-s", "KILL", str(timeout), "bash", "-lc", cmd], timeout=timeout + 15
-        )
-        return CommandResult(proc.stdout, proc.returncode, timed_out=proc.returncode in (124, 137))
+        # GNU timeout and a command killed by SIGKILL can both exit 137.
+        # Keep the watchdog diagnostic separate from the command's combined output.
+        try:
+            proc = self._exec(
+                [
+                    "env",
+                    "LC_ALL=C",
+                    "timeout",
+                    "--verbose",
+                    "-s",
+                    "KILL",
+                    str(timeout),
+                    "bash",
+                    "-c",
+                    'exec 2>&1; exec bash -lc "$1"',
+                    "bash",
+                    cmd,
+                ],
+                timeout=timeout + 15,
+                merge=False,
+            )
+        except subprocess.TimeoutExpired as exc:
+            return CommandResult((exc.output or "") + (exc.stderr or ""), 124, timed_out=True)
+        diagnostic = "timeout: sending signal KILL to command 'bash'"
+        stderr_lines = proc.stderr.splitlines(keepends=True)
+        timed_out = any(line.strip() == diagnostic for line in stderr_lines)
+        output = proc.stdout + "".join(line for line in stderr_lines if line.strip() != diagnostic)
+        return CommandResult(output, proc.returncode, timed_out=timed_out)
 
     def put(self, path: str, content: str) -> None:
         proc = subprocess.run(
@@ -293,5 +327,5 @@ class DockerRunner:
         except subprocess.TimeoutExpired:
             proc.kill()
             out, err = proc.communicate()
-            return subprocess.CompletedProcess(argv, 137, out or "", err or "")
+            raise subprocess.TimeoutExpired(argv, timeout, output=out, stderr=err) from None
         return subprocess.CompletedProcess(argv, proc.returncode, out, err)

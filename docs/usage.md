@@ -142,29 +142,20 @@ Issue 创建时间不等于代码基线时间；需要复现旧版本问题时�
 
 ## 独立修复与验证
 
-`agent repair` 会在固定 `base_sha` 的临时独立 Git 克隆中运行 Agent，收集候选补丁，然后从同一个干净基线重新应用补丁并运行固定验证命令。验证结果不会使用 Agent 工作区中的测试状态。
+`agent repair` 从固定的 `base_sha` 创建独立 Git 克隆来修复。验证器分别在两个干净克隆中执行基线和候选测试。命令默认使用 Docker，需指定 `--image`。以有 Docker 使用权限的普通用户运行，镜像需提供 Git、Bash、GNU `timeout` 和仓库所需的测试依赖。
 
 ```bash
 uv run agent repair \
   --repo examples/toy_repo \
   --goal "支持版本号字符串的 v 前缀，不改变现有版本号行为" \
   --verify "python -m pytest -q" \
+  --image patchloop-toy \
   --provider deepseek \
   --budget-reminders \
   --artifacts /tmp/patchloop-repair-runs/toy-version-parser
 ```
 
-Docker 模式把 Agent 和验证命令都放进指定镜像：
-
-```bash
-uv run agent repair \
-  --repo examples/toy_repo \
-  --goal "支持版本号字符串的 v 前缀，不改变现有版本号行为" \
-  --verify "python -m pytest -q" \
-  --sandbox docker --image patchloop-toy \
-  --provider deepseek \
-  --artifacts /tmp/patchloop-repair-runs/toy-version-parser-docker
-```
+调试受信任的仓库和命令时，可以显式传 `--sandbox local` 使用宿主机环境。
 
 一次修复会产生 `task.json`、`events.jsonl`、`trajectory/`、`patch.diff`、`validation.json` 和 `summary.json`。验证器先在一个干净克隆中运行基线命令，再在第二个干净克隆中应用补丁并运行候选命令，避免测试缓存或生成文件污染结果。`validation.json` 同时保存 `baseline` 和 `candidate` 两次结果；如果基线本来就通过，最终状态会是 `inconclusive`，候选命令自身仍可记录为 `passed`。`execution_status` 表示 Agent 是否完成执行，`validation_status` 表示是否有证据表明补丁修复了复现的问题，`review_status` 表示人工审查状态。Agent 调用 `finish` 或回复文字都不能直接把验证状态变成通过。
 
@@ -179,15 +170,15 @@ uv run agent repair \
 `agent run` 在指定目录中直接执行工具命令，适合调试工具循环。与 `agent repair` 不同，这个入口不会自动创建独立工作副本，也不会执行修复结束后的基线/候选独立验证。
 
 ```bash
-uv run agent run --workdir examples/toy_repo --provider deepseek \
+uv run agent run --sandbox local --workdir examples/toy_repo --provider deepseek \
   --task "运行 pytest，修复失败的测试。不要修改 tests/ 目录。"
 ```
 
-该命令默认在本机执行并修改所选目录；应使用专门的工作副本。轨迹写入 `traj/<run_id>.jsonl`，补丁写入相应的 `.patch` 文件。执行完成后通过 Git 检查实际修改。
+显式指定 `--sandbox local` 会直接修改所选目录，建议使用专门的工作副本。轨迹写入 `traj/<run_id>.jsonl`，补丁写入相应的 `.patch` 文件。
 
 ## 在 Docker 中直接执行
 
-`agent run --sandbox docker` 将工具命令放在容器中执行。`--workdir` 指定的目录会以可写方式挂载到容器的 `/work`，修改会反映到该目录；不给 `--workdir` 时直接使用镜像自带的仓库（SWE-bench 镜像通常位于 `/testbed`）。
+`agent run` 默认在 Docker 中执行，需指定 `--image`。传入 `--workdir` 时，该目录以可写方式挂载到 `/work`，修改会反映到原目录。省略 `--workdir` 时使用镜像自带的仓库，SWE-bench 镜像通常位于 `/testbed`。
 
 ```bash
 docker build -t patchloop-toy examples/toy_image        # 带 git 和 pytest 的示例镜像，只需一次

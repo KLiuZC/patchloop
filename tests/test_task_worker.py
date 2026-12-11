@@ -5,7 +5,7 @@ import subprocess
 import sys
 import time
 from concurrent.futures import ThreadPoolExecutor
-from datetime import datetime, timezone
+from datetime import UTC, datetime
 from pathlib import Path
 from types import SimpleNamespace
 from uuid import uuid4
@@ -28,7 +28,7 @@ def store(tmp_path):
 
 
 def enqueue(store, *, configured=True, **overrides):
-    now = datetime.now(timezone.utc)
+    now = datetime.now(UTC)
     record = TaskRecord(
         task_id=uuid4(),
         repo_path=str(store.path.parent),
@@ -47,7 +47,7 @@ def enqueue(store, *, configured=True, **overrides):
 
 def test_v1_database_migration_keeps_original_tasks_storage_only(tmp_path):
     database = tmp_path / "tasks.sqlite3"
-    now = datetime.now(timezone.utc).isoformat()
+    now = datetime.now(UTC).isoformat()
     task_id = uuid4()
     with sqlite3.connect(database) as connection:
         connection.executescript("""
@@ -97,7 +97,7 @@ def test_concurrent_claims_never_duplicate_a_task(store):
 def test_api_creation_does_not_recover_an_active_worker(store):
     queued = enqueue(store)
     store.claim(store.path.parent / "runs")
-    with TestClient(create_app(store.path)) as client:
+    with TestClient(create_app(store.path), base_url="http://localhost") as client:
         assert client.get(f"/tasks/{queued.task_id}").json()["status"] == "running"
 
 
@@ -120,7 +120,7 @@ def test_completed_execution_keeps_validation_separate_and_artifacts_queryable(s
         )
 
     assert TaskWorker(store, executor=executor).run(once=True) == 1
-    with TestClient(create_app(store.path)) as client:
+    with TestClient(create_app(store.path), base_url="http://localhost") as client:
         saved = client.get(f"/tasks/{queued.task_id}").json()
         assert saved["status"] == "completed" and saved["validation_status"] == validation
         assert saved["result"]["prompt_tokens"] == 20
@@ -271,7 +271,7 @@ def test_platform_mismatch_is_rejected_before_model_setup(store, monkeypatch):
 
 
 def local_repair_executor(store, *, interrupt=False, interrupt_snapshot=False):
-    from patchloop.repair import RepairRunner, RepairTask, VerificationProfile
+    from patchloop.repair import RepairRunner
     from patchloop.sandbox import LocalRunner
 
     repo = store.path.parent / "repo"
@@ -399,7 +399,10 @@ def test_cleanup_failure_is_retried_before_new_tasks_can_start(store, monkeypatc
         raise OSError("Docker temporarily unavailable")
 
     monkeypatch.setattr(module, "cleanup_task", unavailable)
-    executor = lambda *args: pytest.fail("must not run while cleanup is pending")
+
+    def executor(*args):
+        pytest.fail("must not run while cleanup is pending")
+
     for _ in range(2):
         with pytest.raises(RuntimeError, match="cleanup incomplete"):
             TaskWorker(store, executor=executor).run(once=True)
@@ -435,6 +438,7 @@ def test_recovery_rejects_archive_with_changed_patch(store, monkeypatch):
     assert store.get(task.task_id).result is None
 
 
+@pytest.mark.docker
 def test_api_worker_repair_in_docker_with_scripted_model(tmp_path, monkeypatch):
     import patchloop.worker as module
 
@@ -479,13 +483,13 @@ def test_api_worker_repair_in_docker_with_scripted_model(tmp_path, monkeypatch):
     llm = SimpleNamespace(provider="fake", model="fake", chat=lambda *args: (next(calls), None))
     monkeypatch.setattr(module, "LLM", lambda *args: llm)
     database = tmp_path / "tasks.sqlite3"
-    with TestClient(create_app(database)) as client:
+    with TestClient(create_app(database), base_url="http://localhost") as client:
         response = client.post(
             "/tasks",
             json={
                 "repo_path": str(nested),
                 "goal": "change one to two",
-                "verification_command": 'test "$(cat value.txt)" = two',
+                "verification_command": 'test "$(id -u)" -ne 0 && test "$(cat value.txt)" = two',
                 "execution": {"image": "patchloop-toy", "max_model_calls": 2},
             },
         )
