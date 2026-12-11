@@ -1,0 +1,103 @@
+# dev100 seed=20261212. Contains all 94 used ids plus 6 stratified fills.
+# Iteration and paired A/B stay on this list. Do not add a test400 id back into dev.
+# instance_id repo version difficulty base_commit
+astropy__astropy-12907	astropy/astropy	4.3	15 min - 1 hour	d16bfe05a744909de4b27f5875fe0d4ed41ce607
+django__django-11066	django/django	3.0	<15 min fix	4b45b6c8e4d7c9701a332e80d3b1c84209dc36e2
+django__django-11087	django/django	3.0	15 min - 1 hour	8180ffba21bf10f4be905cb0d4890dc2bcff2788
+django__django-11095	django/django	3.0	15 min - 1 hour	7d49ad76562e8c0597a0eb66046ab423b12888d8
+django__django-11099	django/django	3.0	<15 min fix	d26b2424437dabeeca94d7900b37d2df4410da0c
+django__django-11133	django/django	3.0	<15 min fix	879cc3da6249e920b8d54518a0ae06de835d7373
+django__django-11179	django/django	3.0	<15 min fix	19fc6376ce67d01ca37a91ef2f55ef769f50513a
+django__django-11206	django/django	3.0	15 min - 1 hour	571ab44e8a8936014c22e7eebe4948d9611fd7ce
+django__django-11239	django/django	3.0	<15 min fix	d87bd29c4f8dfcdf3f4a4eb8340e6770a2416fe3
+django__django-11276	django/django	3.0	15 min - 1 hour	28d5262fa3315690395f04e3619ed554dbaf725b
+django__django-11433	django/django	3.0	<15 min fix	21b1d239125f1228e579b1ce8d94d4d5feadd2a6
+django__django-11451	django/django	3.0	<15 min fix	e065b293878b1e3ea56655aa9d33e87576cd77ff
+django__django-11555	django/django	3.0	<15 min fix	8dd5877f58f84f2b11126afbd0813e24545919ed
+django__django-11815	django/django	3.1	15 min - 1 hour	e02f67ef2d03d48128e7a118bf75f0418e24e8ac
+django__django-11999	django/django	3.1	15 min - 1 hour	84633905273fc916e3d17883810d9969c03f73c2
+django__django-12050	django/django	3.1	15 min - 1 hour	b93a0e34d9b9b99d41103782b7e7aeabf47517e3
+django__django-12125	django/django	3.1	<15 min fix	89d41cba392b759732ba9f1db4ff29ed47da6a56
+django__django-12143	django/django	3.1	15 min - 1 hour	5573a54d409bb98b5c5acdb308310bed02d392c2
+django__django-12406	django/django	3.1	15 min - 1 hour	335c9c94acf263901fb023404408880245b0c4b4
+django__django-12965	django/django	3.2	15 min - 1 hour	437196da9a386bd4cc62b0ce3f2de4aba468613d
+django__django-15380	django/django	4.1	<15 min fix	71e7c8e73712419626f1c2b6ec036e8559a2d667
+django__django-15731	django/django	4.2	15 min - 1 hour	93cedc82f29076c824d476354527af1150888e4f
+django__django-16136	django/django	4.2	15 min - 1 hour	19e6efa50b603af325e7f62058364f278596758f
+django__django-16139	django/django	4.2	<15 min fix	d559cb02da30f74debbb1fc3a46de0df134d2d80
+matplotlib__matplotlib-24627	matplotlib/matplotlib	3.6	15 min - 1 hour	9d22ab09d52d279b125d8770967569de070913b2
+mwaskom__seaborn-3187	mwaskom/seaborn	0.12	15 min - 1 hour	22cdfb0c93f8ec78492d87edb810f10cb7f57a31
+pallets__flask-5014	pallets/flask	2.3	<15 min fix	7ee9ceb71e868944a46e1ff00b506772a53a4f1d
+psf__requests-2317	psf/requests	2.4	<15 min fix	091991be0da19de9108dbe5e3752917fea3d7fdc
+pydata__xarray-2905	pydata/xarray	0.12	15 min - 1 hour	7c4e2ac83f7b4306296ff9b7b51aaf016e5ad614
+pydata__xarray-3095	pydata/xarray	0.12	15 min - 1 hour	1757dffac2fa493d7b9a074b84cf8c830a706688
+pydata__xarray-3151	pydata/xarray	0.12	15 min - 1 hour	118f4d996e7711c9aced916e6049af9f28d5ec66
+pydata__xarray-3677	pydata/xarray	0.12	15 min - 1 hour	ef6e6a7b86f8479b9a1fecf15ad5b88a2326b31e
+pydata__xarray-3993	pydata/xarray	0.12	1-4 hours	8cc34cb412ba89ebca12fc84f76a9e452628f1bc
+pydata__xarray-4094	pydata/xarray	0.12	<15 min fix	a64cf2d5476e7bbda099b34c40b7be1880dbd39a
+pydata__xarray-4356	pydata/xarray	0.12	<15 min fix	e05fddea852d08fc0845f954b79deb9e9f9ff883
+pydata__xarray-4629	pydata/xarray	0.12	<15 min fix	a41edc7bf5302f2ea327943c0c48c532b12009bc
+pydata__xarray-4687	pydata/xarray	0.12	15 min - 1 hour	d3b6aa6d8b997df115a53c001d00222a0f92f63a
+pydata__xarray-4966	pydata/xarray	0.12	15 min - 1 hour	37522e991a32ee3c0ad1a5ff8afe8e3eb1885550
+pydata__xarray-6461	pydata/xarray	2022.03	<15 min fix	851dadeb0338403e5021c3fbe80cbc9127ee672d
+pydata__xarray-6599	pydata/xarray	2022.03	15 min - 1 hour	6bb2b855498b5c68d7cca8cceb710365d58e6048
+pydata__xarray-6721	pydata/xarray	2022.06	15 min - 1 hour	cc183652bf6e1273e985e1c4b3cba79c896c1193
+pydata__xarray-6744	pydata/xarray	2022.06	15 min - 1 hour	7cc6cc991e586a6158bb656b8001234ccda25407
+pydata__xarray-6938	pydata/xarray	2022.06	15 min - 1 hour	c4e40d991c28be51de9ac560ce895ac7f9b14924
+pydata__xarray-6992	pydata/xarray	2022.06	>4 hours	45c0a114e2b7b27b83c9618bc05b36afac82183c
+pydata__xarray-7229	pydata/xarray	2022.09	15 min - 1 hour	3aa75c8d00a4a2d4acf10d80f76b937cadb666b7
+pydata__xarray-7393	pydata/xarray	2022.09	15 min - 1 hour	41fef6f1352be994cd90056d47440fe9aa4c068f
+pylint-dev__pylint-4551	pylint-dev/pylint	2.9	1-4 hours	99589b08de8c5a2c6cc61e13a37420a868c80599
+pylint-dev__pylint-4604	pylint-dev/pylint	2.9	15 min - 1 hour	1e55ae64624d28c5fe8b63ad7979880ee2e6ef3f
+pylint-dev__pylint-4661	pylint-dev/pylint	2.10	15 min - 1 hour	1d1619ef913b99b06647d2030bddff4800abdf63
+pylint-dev__pylint-4970	pylint-dev/pylint	2.10	<15 min fix	40cc2ffd7887959157aaf469e09585ec2be7f528
+pylint-dev__pylint-6386	pylint-dev/pylint	2.14	15 min - 1 hour	754b487f4d892e3d4872b6fc7468a71db4e31c13
+pylint-dev__pylint-6528	pylint-dev/pylint	2.14	15 min - 1 hour	273a8b25620467c1e5686aa8d2a1dbb8c02c78d0
+pylint-dev__pylint-6903	pylint-dev/pylint	2.15	<15 min fix	ca80f03a43bc39e4cc2c67dc99817b3c9f13b8a6
+pylint-dev__pylint-7080	pylint-dev/pylint	2.15	15 min - 1 hour	3c5eca2ded3dd2b59ebaf23eb289453b5d2930f0
+pylint-dev__pylint-7277	pylint-dev/pylint	2.15	<15 min fix	684a1d6aa0a6791e20078bc524f97c8906332390
+pylint-dev__pylint-8898	pylint-dev/pylint	3.0	1-4 hours	1f8c4d9eb185c16a2c1d881c054f015e1c2eb334
+pytest-dev__pytest-6197	pytest-dev/pytest	5.2	1-4 hours	e856638ba086fcf5bebf1bebea32d5cf78de87b4
+pytest-dev__pytest-6202	pytest-dev/pytest	5.2	<15 min fix	3a668ea6ff24b0c8f00498c3144c63bac561d925
+pytest-dev__pytest-7205	pytest-dev/pytest	5.4	<15 min fix	5e7f1ab4bf58e473e5d7f878eb2b499d7deabd29
+pytest-dev__pytest-7236	pytest-dev/pytest	5.4	15 min - 1 hour	c98bc4cd3d687fe9b392d8eecd905627191d4f06
+pytest-dev__pytest-7324	pytest-dev/pytest	5.4	15 min - 1 hour	19ad5889353c7f5f2b65cc2acd346b7a9e95dfcd
+pytest-dev__pytest-7432	pytest-dev/pytest	5.4	<15 min fix	e6e300e729dd33956e5448d8be9a0b1540b4e53a
+pytest-dev__pytest-7521	pytest-dev/pytest	6.0	<15 min fix	41d211c24a6781843b174379d6d6538f5c17adb9
+pytest-dev__pytest-7982	pytest-dev/pytest	6.2	<15 min fix	a7e38c5c61928033a2dc1915cbee8caa8544a4d0
+pytest-dev__pytest-8399	pytest-dev/pytest	6.3	15 min - 1 hour	6e7dc8bac831cd8cf7a53b08efa366bd84f0c0fe
+scikit-learn__scikit-learn-14053	scikit-learn/scikit-learn	0.22	15 min - 1 hour	6ab8c86c383dd847a1be7103ad115f174fe23ffd
+sphinx-doc__sphinx-11445	sphinx-doc/sphinx	7.1	15 min - 1 hour	71db08c05197545944949d5aa76cd340e7143627
+sphinx-doc__sphinx-11510	sphinx-doc/sphinx	7.2	1-4 hours	6cb783c0024a873722952a67ebb9f41771c8eb6d
+sphinx-doc__sphinx-7590	sphinx-doc/sphinx	3.1	>4 hours	2e506c5ab457cba743bb47eb5b8c8eb9dd51d23d
+sphinx-doc__sphinx-7748	sphinx-doc/sphinx	3.1	15 min - 1 hour	9988d5ce267bf0df4791770b469431b1fb00dcdd
+sphinx-doc__sphinx-7757	sphinx-doc/sphinx	3.1	15 min - 1 hour	212fd67b9f0b4fae6a7c3501fdf1a9a5b2801329
+sphinx-doc__sphinx-7910	sphinx-doc/sphinx	3.2	<15 min fix	27ac10de04697e2372d31db5548e56a7c6d9265d
+sphinx-doc__sphinx-7985	sphinx-doc/sphinx	3.2	15 min - 1 hour	f30284ef926ebaf04b176f21b421e2dffc679792
+sphinx-doc__sphinx-8035	sphinx-doc/sphinx	3.2	15 min - 1 hour	5e6da19f0e44a0ae83944fb6ce18f18f781e1a6e
+sphinx-doc__sphinx-8056	sphinx-doc/sphinx	3.2	15 min - 1 hour	e188d56ed1248dead58f3f8018c0e9a3f99193f7
+sphinx-doc__sphinx-8120	sphinx-doc/sphinx	3.3	15 min - 1 hour	795747bdb6b8fb7d717d5bbfc2c3316869e66a73
+sphinx-doc__sphinx-8265	sphinx-doc/sphinx	3.3	15 min - 1 hour	b428cd2404675475a5c3dc2a2b0790ba57676202
+sphinx-doc__sphinx-8269	sphinx-doc/sphinx	3.3	<15 min fix	1e2ccd8f0eca0870cf6f8fce6934e2da8eba9b72
+sphinx-doc__sphinx-8459	sphinx-doc/sphinx	3.4	<15 min fix	68aa4fb29e7dfe521749e1e14f750d7afabb3481
+sphinx-doc__sphinx-8475	sphinx-doc/sphinx	3.4	<15 min fix	3ea1ec84cc610f7a9f4f6b354e264565254923ff
+sphinx-doc__sphinx-8548	sphinx-doc/sphinx	3.4	1-4 hours	dd1615c59dc6fff633e27dbb3861f2d27e1fb976
+sphinx-doc__sphinx-8551	sphinx-doc/sphinx	3.4	15 min - 1 hour	57ed10c68057c96491acbd3e62254ccfaf9e3861
+sphinx-doc__sphinx-8593	sphinx-doc/sphinx	3.5	15 min - 1 hour	07983a5a8704ad91ae855218ecbda1c8598200ca
+sphinx-doc__sphinx-8595	sphinx-doc/sphinx	3.5	<15 min fix	b19bce971e82f2497d67fdacdeca8db08ae0ba56
+sphinx-doc__sphinx-8621	sphinx-doc/sphinx	3.5	<15 min fix	21698c14461d27933864d73e6fba568a154e83b3
+sphinx-doc__sphinx-8638	sphinx-doc/sphinx	4.0	15 min - 1 hour	4b452338f914d4f6b54704222d70ae8a746e3db5
+sphinx-doc__sphinx-8721	sphinx-doc/sphinx	3.5	<15 min fix	82ef497a8c88f0f6e50d84520e7276bfbf65025d
+sphinx-doc__sphinx-9281	sphinx-doc/sphinx	4.1	<15 min fix	8ec06e9a1bd862cd713b9db748e039ccc7b3e15b
+sphinx-doc__sphinx-9367	sphinx-doc/sphinx	4.1	<15 min fix	6918e69600810a4664e53653d6ff0290c3c4a788
+sphinx-doc__sphinx-9698	sphinx-doc/sphinx	4.3	<15 min fix	f050a7775dfc9000f55d023d36d925a8d02ccfa8
+sympy__sympy-13480	sympy/sympy	1.1	<15 min fix	f57fe3f4b3f2cab225749e1b3b38ae1bf80b62f0
+sympy__sympy-13647	sympy/sympy	1.1	15 min - 1 hour	67e3c956083d0128a621f65ee86a7dacd4f9f19f
+sympy__sympy-17655	sympy/sympy	1.5	<15 min fix	f5e965947af2410ded92cfad987aaf45262ea434
+sympy__sympy-18189	sympy/sympy	1.6	<15 min fix	1923822ddf8265199dbd9ef9ce09641d3fd042b9
+sympy__sympy-18199	sympy/sympy	1.6	1-4 hours	ba80d1e493f21431b4bf729b3e0452cd47eb9566
+sympy__sympy-18211	sympy/sympy	1.6	15 min - 1 hour	b4f1aa3540fe68d078d76e78ba59d022dd6df39f
+sympy__sympy-18698	sympy/sympy	1.6	15 min - 1 hour	3dff1b98a78f28c953ae2140b69356b8391e399c
+sympy__sympy-18763	sympy/sympy	1.5	<15 min fix	70381f282f2d9d039da860e391fe51649df2779d
+sympy__sympy-24066	sympy/sympy	1.12	15 min - 1 hour	514579c655bf22e2af14f0743376ae1d7befe345
+sympy__sympy-24562	sympy/sympy	1.12	<15 min fix	b1cb676cf92dd1a48365b731979833375b188bf2

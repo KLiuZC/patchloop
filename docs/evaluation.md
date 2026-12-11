@@ -8,6 +8,7 @@
 
 - [范围与口径](#范围与口径)
 - [运行准备](#运行准备)
+- [云端题单](#云端题单)
 - [批量评测](#批量评测)
 - [单题修复与独立判卷](#单题修复与独立判卷)
 - [预算与结束方式](#预算与结束方式)
@@ -24,6 +25,8 @@
 | `verified30` | 固定 30 题的基线和策略对照 | 同一题单重复运行；已用于失败分析，不是新留出集 |
 | `xarray3-isolation` | 隔离后重跑三道已发现污染访问的题目 | 十遍共 30 次求解，只有 3 道不同题；其余 27 题未重跑 |
 | 产品流程验收 | 核对网页、worker、审查和交付 | 独立于 SWE-bench 修复能力统计 |
+| `dev100` | 分层 100 题上的迭代，以及命令策略 off / enforce 配对 | 含已用过的 94 题。不是留出集 |
+| `test400` | 与 dev100 不相交的 400 题 | 只在基线和最终对照使用。不拿结果改题、改提示或改策略 |
 
 `verified30` 覆盖 6 个仓库、每仓库 5 题，历史 gold 校验为 30/30。正式对照保留请求失败、空补丁和未解决题目；人工诊断不补分。新评估需在运行前固定题单、分母、模型、实现版本和重试规则，不根据模型结果事后换题。
 
@@ -60,6 +63,28 @@ uv run agent subset -o evals/subsets/verified30-reproduced.txt \
 ```
 
 数据集 revision 变化仍可能影响重建结果，应核对 ID、数据哈希和原记录。需要泛化评估时另行选题，并排除已参与设计或分析的问题。
+
+## 云端题单
+
+`evals/splits/dev100.txt` 和 `evals/splits/test400.txt` 从同一份 Verified 500 题索引划出，种子 `20261212`。`pallets__flask-6146` 只做过产品冒烟，不在这两张表里。划分校验只读已提交的索引，不读取标准答案：
+
+```bash
+python3 evals/cloud/split_dev100_test400.py --check
+```
+
+预检、分波跑批、归档和配对统计的操作见[云端评测](cloud-eval.md)。本机干跑不构建镜像、不调用模型：
+
+```bash
+bash evals/cloud/pipeline.sh --list evals/splits/dev100.txt --budget-cny 30 --workers 1
+```
+
+x86_64 Linux 主机在求解实现和这套脚本处于同一检出时执行：
+
+```bash
+bash evals/cloud/pipeline.sh --list evals/splits/dev100.txt --budget-cny 30 --workers 4 --execute
+```
+
+探针文件变化后使用新的 run-id。`xarray3-isolation` 的计划绑定了当时的探针哈希，不能原样重跑，已归档的数字也不改写。
 
 ## 批量评测
 

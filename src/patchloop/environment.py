@@ -38,6 +38,14 @@ class EnvironmentCheckError(RuntimeError):
     pass
 
 
+class EnvironmentInapplicable(EnvironmentCheckError):
+    """The shared probe cannot score this image. The instance stays out of the solved rate."""
+
+    def __init__(self, rule, message):
+        super().__init__(message)
+        self.rule = rule
+
+
 def policy_metadata():
     probe = Path(__file__).with_name("environment_probe.py").read_bytes()
     return {
@@ -75,6 +83,42 @@ def solver_runner(image, workdir="/testbed", platform="linux/amd64", memory="3g"
     )
 
 
+def solver_run_args(runner=None):
+    """Docker arguments the solver container actually uses, in runner order."""
+    runner = runner or solver_runner("image")
+    args = [
+        "--network",
+        runner.network,
+        "--memory",
+        runner.memory,
+        "--cpus",
+        str(runner.cpus),
+        "--platform",
+        runner.platform,
+        "--pull",
+        "never",
+        "--cap-drop",
+        "ALL",
+        "--security-opt",
+        "no-new-privileges",
+    ]
+    for path in runner.hidden_paths:
+        args += ["--tmpfs", f"{path}:ro,nosuid,nodev,noexec,size=1m"]
+    return args
+
+
+def container_python_command(script, payload):
+    """Run with whatever `python` the image puts on PATH.
+
+    Do not pin `python3` or an absolute interpreter. One instance does not get a
+    different binary from the rest of the batch.
+    """
+    return (
+        "py=$(command -v python) || { printf '%s\\n' 'python: not found'; exit 127; }; "
+        'exec "$py" -c ' + shlex.quote(script) + " " + shlex.quote(payload)
+    )
+
+
 def probe_environment(runner, instance, *, prepare=False):
     repo = instance["repo"]
     if repo not in MODULES:
@@ -92,16 +136,27 @@ def probe_environment(runner, instance, *, prepare=False):
         "prepared": prepare,
     }
     script = Path(__file__).with_name("environment_probe.py").read_text()
-    command = "python -c " + shlex.quote(script) + " " + shlex.quote(json.dumps(payload))
+    command = container_python_command(script, json.dumps(payload))
     result = runner.run_result(command, timeout=180)
     prefix = "PATCHLOOP_ENVIRONMENT_REPORT="
     if result.exit_code != 0 or result.timed_out:
+        if not result.timed_out and "SyntaxError" in result.output:
+            return {
+                "status": "inapplicable",
+                "rule": "probe_python_syntax",
+                "error": result.display(180),
+            }
         raise EnvironmentCheckError(f"environment probe failed: {result.display(180)}")
     lines = [line[len(prefix) :] for line in result.output.splitlines() if line.startswith(prefix)]
     if len(lines) != 1:
         raise EnvironmentCheckError("environment probe did not return one report")
     report = json.loads(lines[0])
-    if not isinstance(report, dict) or report.get("status") not in {"passed", "failed", "error"}:
+    if not isinstance(report, dict) or report.get("status") not in {
+        "passed",
+        "failed",
+        "error",
+        "inapplicable",
+    }:
         raise EnvironmentCheckError("invalid environment probe report")
     return report
 
@@ -120,10 +175,17 @@ def prepare_swebench_environment(runner, instance, report_path, image):
     try:
         report["checks"] = probe_environment(runner, instance, prepare=True)
         report["status"] = report["checks"]["status"]
+        if report["checks"].get("rule"):
+            report["rule"] = report["checks"]["rule"]
     except Exception as exc:
         report["error"] = f"{type(exc).__name__}: {exc}"
     with path.open("x", encoding="utf-8") as stream:
         stream.write(json.dumps(report, ensure_ascii=False, indent=2) + "\n")
+    if report["status"] == "inapplicable":
+        raise EnvironmentInapplicable(
+            report.get("rule") or "",
+            f"solving environment did not pass preflight; see {path}",
+        )
     if report["status"] != "passed":
         raise EnvironmentCheckError(f"solving environment did not pass preflight; see {path}")
     return report
@@ -157,11 +219,14 @@ def preflight_instance(
     try:
         with DockerRunner(info["id"], platform=platform, memory=memory, local_only=True) as runner:
             report["before"] = probe_environment(runner, instance)
-            if normalize_build:
+            if report["before"].get("status") == "inapplicable":
+                report["status"] = "inapplicable"
+                report["rule"] = report["before"].get("rule", "")
+            elif normalize_build:
                 helper = Path(__file__).with_name("ab_baseline.py").read_text()
                 payload = json.dumps({"root": "/testbed", "base_commit": instance["base_commit"]})
                 normalized = runner.run_result(
-                    "python3 -c " + shlex.quote(helper) + " " + shlex.quote(payload), timeout=180
+                    container_python_command(helper, payload), timeout=180
                 )
                 prefix = "PATCHLOOP_BASELINE_REPORT="
                 lines = [
@@ -187,20 +252,28 @@ def preflight_instance(
                 report["baseline_normalization_sha256"] = hashlib.sha256(
                     helper.encode()
                 ).hexdigest()
-        with solver_runner(info["id"], platform=platform, memory=memory) as runner:
-            isolated = prepare_swebench_environment(
-                runner, instance, output / "environment.json", info
-            )
-            report["after"] = isolated["checks"]
-            health = runner.run_result(verify, timeout=timeout)
-            report["visible_check"] = {
-                "exit_code": health.exit_code,
-                "timed_out": health.timed_out,
-                "output": health.output,
-            }
-            report["status"] = (
-                "passed" if health.exit_code == 0 and not health.timed_out else "failed"
-            )
+        if report.get("status") != "inapplicable":
+            with solver_runner(info["id"], platform=platform, memory=memory) as runner:
+                isolated = prepare_swebench_environment(
+                    runner, instance, output / "environment.json", info
+                )
+                report["after"] = isolated["checks"]
+                report["duplicate_copies"] = list(report["after"].get("duplicate_copies") or [])
+                health = runner.run_result(verify, timeout=timeout)
+                report["visible_check"] = {
+                    "exit_code": health.exit_code,
+                    "timed_out": health.timed_out,
+                    "output": health.output,
+                }
+                report["status"] = (
+                    "passed" if health.exit_code == 0 and not health.timed_out else "failed"
+                )
+    except EnvironmentInapplicable as exc:
+        report.update(
+            status="inapplicable",
+            rule=exc.rule,
+            error=f"{type(exc).__name__}: {exc}",
+        )
     except Exception as exc:
         report.update(status="error", error=f"{type(exc).__name__}: {exc}")
     (output / "preflight.json").write_text(json.dumps(report, ensure_ascii=False, indent=2) + "\n")

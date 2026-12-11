@@ -62,7 +62,7 @@ def read_id_file(path: Path) -> list[str]:
     for line in path.read_text().splitlines():
         line = line.split("#", 1)[0].strip()
         if line:
-            ids.append(line)
+            ids.append(line.split()[0])
     return ids
 
 
