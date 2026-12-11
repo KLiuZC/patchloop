@@ -438,7 +438,9 @@ describe('任务工作台', () => {
     mount(`/tasks/${taskId}`)
     await screen.findByRole('heading', { name: '任务说明' })
     expect(screen.getByRole('heading', { level: 1 }).textContent.length).toBe(61)
-    expect(screen.getByText(goal, { selector: '.overview-goal' })).toBeVisible()
+    await waitFor(() =>
+      expect(screen.getByText(goal, { selector: '.overview-goal' })).toBeVisible(),
+    )
     expect(screen.getByText('查看验证命令').closest('details')).not.toHaveAttribute('open')
     expect(screen.getByText('完整路径与标识').closest('details')).not.toHaveAttribute('open')
     expect(screen.queryByText('REPAIR DETAILS')).not.toBeInTheDocument()
