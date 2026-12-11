@@ -45,6 +45,7 @@ export async function request(
     method = 'GET',
     signal,
     body,
+    cache,
     artifact = false,
     validate,
     uncertainMessage = uncertainSubmission,
@@ -56,9 +57,11 @@ export async function request(
     response = await fetch(url, {
       method,
       signal,
+      ...(cache === undefined ? {} : { cache }),
       ...(body === undefined ? {} : { body, headers: { 'Content-Type': 'application/json' } }),
     })
     if (artifact && response.status === 404) return null
+    if (artifact === 'bytes' && response.ok) return await response.arrayBuffer()
     text = await response.text()
   } catch (error) {
     if (error?.name === 'AbortError' || signal?.aborted) throw error
@@ -210,6 +213,14 @@ export function artifactUrl(id, name) {
   return `/api/tasks/${encodeURIComponent(id)}/artifacts/${encodeURIComponent(name)}`
 }
 
-export function getArtifact(id, name, { signal } = {}) {
-  return request(artifactUrl(id, name), { signal, artifact: true })
+export function getArtifact(id, name, { signal, cache } = {}) {
+  return request(artifactUrl(id, name), { signal, cache, artifact: true })
+}
+
+export function taskEventsUrl(id) {
+  return `/api/tasks/${encodeURIComponent(id)}/events`
+}
+
+export function getTaskEventArtifact(id, { signal } = {}) {
+  return request(artifactUrl(id, 'events.jsonl'), { signal, cache: 'no-store', artifact: 'bytes' })
 }
