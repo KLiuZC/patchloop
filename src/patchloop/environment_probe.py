@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import hashlib
 import importlib
 import json
 import os
@@ -11,6 +12,8 @@ import shutil
 import subprocess
 import sys
 import tempfile
+
+_VERSION_RE = re.compile(r"^__version__\s*=\s*['\"]([^'\"]+)['\"]", re.M)
 
 
 def git(root, *args):
@@ -109,6 +112,116 @@ def scan_files(roots, repository, modules):
     return {"findings": findings, "scan_errors": errors, "directories_scanned": visited}
 
 
+def _package_version(package):
+    if package is None or not package.is_dir() or package.is_symlink():
+        return ""
+    for name in ("__init__.py", "_version.py", "version.py"):
+        path = package / name
+        if not path.is_file() or path.is_symlink():
+            continue
+        try:
+            text = path.read_text(encoding="utf-8", errors="replace")
+        except OSError:
+            return ""
+        match = _VERSION_RE.search(text)
+        if match:
+            return match.group(1)
+    return ""
+
+
+def _manifest(package):
+    """Relative path to sha256. None when the tree is not a plain directory copy."""
+    if package is None or not package.is_dir() or package.is_symlink():
+        return None
+    files = {}
+    for directory, dirs, names in os.walk(package, followlinks=False):
+        dirs[:] = sorted(name for name in dirs if name not in {"__pycache__", ".git"})
+        for name in sorted(names):
+            if name.endswith((".pyc", ".pyo")):
+                continue
+            path = Path(directory) / name
+            if path.is_symlink() or not path.is_file():
+                return None
+            try:
+                digest = hashlib.sha256(path.read_bytes()).hexdigest()
+            except OSError:
+                return None
+            files[path.relative_to(package).as_posix()] = digest
+    return files
+
+
+def _repository_package(repository, module):
+    repository = Path(repository)
+    direct = repository / module
+    if direct.is_dir() and not direct.is_symlink():
+        return direct
+    if not repository.is_dir():
+        return None
+    matches = []
+    for child in repository.iterdir():
+        if child.name in {".git", "__pycache__"} or not child.is_dir() or child.is_symlink():
+            continue
+        candidate = child / module
+        if candidate.is_dir() and not candidate.is_symlink():
+            matches.append(candidate)
+    if len(matches) == 1:
+        return matches[0]
+    return None
+
+
+def _site_module(path, modules):
+    parts = Path(path).parts
+    names = set(modules)
+    for marker in ("site-packages", "dist-packages"):
+        if marker not in parts:
+            continue
+        index = parts.index(marker)
+        if index + 1 >= len(parts):
+            return ""
+        name = parts[index + 1]
+        if name.endswith(".py"):
+            name = name[:-3]
+        if name in names:
+            return name
+    return ""
+
+
+def apply_site_package_exemption(findings, repository, modules):
+    """Drop a site-packages copy only when its version and file hashes match the repo."""
+    kept = []
+    copies = []
+    for finding in findings:
+        if finding.get("kind") != "external_project_directory":
+            kept.append(finding)
+            continue
+        path = Path(finding.get("path") or "")
+        module = _site_module(path, modules)
+        if not module:
+            kept.append(finding)
+            continue
+        package = path if path.is_dir() else None
+        repo_package = _repository_package(repository, module)
+        repo_version = _package_version(repo_package)
+        copy_version = _package_version(package)
+        repo_files = _manifest(repo_package)
+        copy_files = _manifest(package)
+        same_version = bool(repo_version) and repo_version == copy_version
+        same_bytes = bool(repo_files) and repo_files == copy_files
+        copies.append(
+            {
+                "path": str(path),
+                "module": module,
+                "version": copy_version,
+                "same_version": same_version,
+                "same_bytes": same_bytes,
+            }
+        )
+        if same_version and same_bytes:
+            continue
+        kept.append(finding)
+    return kept, copies
+
+
 def inspect_environment(config):
     root = Path(config["workdir"])
     report = scan_files(config["scan_roots"], root, config["modules"])
@@ -156,9 +269,12 @@ def inspect_environment(config):
         except Exception as exc:
             imports[name] = {"error": f"{type(exc).__name__}: {exc}"}
             findings.append({"kind": "import_error", "module": name})
+    kept, copies = apply_site_package_exemption(findings, root, config["modules"])
+    report["findings"] = kept
+    report["duplicate_copies"] = copies
     report["imports"] = imports
     report["python"] = {"executable": sys.executable, "version": sys.version.split()[0]}
-    report["status"] = "passed" if not findings and not report["scan_errors"] else "failed"
+    report["status"] = "passed" if not kept and not report["scan_errors"] else "failed"
     return report
 
 
