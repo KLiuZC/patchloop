@@ -6,6 +6,7 @@ from typing import Any
 
 from ..eval import task_text
 from ..loop import RunResult, run
+from ..tools import validate_tool_mode
 from ..sandbox import DockerRunner
 from ..environment import inspect_image, prepare_swebench_environment, solver_runner
 from .artifacts import ArtifactStore, sha256_text
@@ -125,7 +126,9 @@ class SWEbenchRepairRunner:
         command_timeout: int = 180,
         budget_reminders: bool = True,
         explicit_finish: bool = False,
+        tool_mode: str = "bash",
     ) -> RepairResult:
+        validate_tool_mode(tool_mode)
         self.artifacts.require_empty()
         started = time.time()
         self.artifacts.write_task(self.task)
@@ -158,6 +161,7 @@ class SWEbenchRepairRunner:
                     budget_reminders=budget_reminders,
                     explicit_finish=explicit_finish,
                     capture_errors=True,
+                    tool_mode=tool_mode,
                 )
                 patch = execution.patch
                 error = execution.error

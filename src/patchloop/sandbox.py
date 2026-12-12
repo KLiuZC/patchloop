@@ -1,13 +1,16 @@
+import json
 import os
 import platform
 import shlex
 import signal
 import subprocess
+import sys
 import tempfile
 import uuid
 from collections.abc import Callable
 from dataclasses import dataclass
-from pathlib import Path
+from functools import lru_cache
+from pathlib import Path, PurePosixPath
 
 GitCommand = Callable[[list[str]], subprocess.CompletedProcess]
 
@@ -32,11 +35,33 @@ _IGNORED_PATHS = (
 )
 
 
-def _collect_patch(git: GitCommand) -> str:
+@lru_cache(maxsize=1)
+def _workspace_tool_source() -> str:
+    return Path(__file__).with_name("workspace_tools.py").read_text(encoding="utf-8")
+
+
+def _workspace_reply(process: subprocess.CompletedProcess) -> dict:
+    if process.returncode == 137:
+        return {"error_code": "timeout", "output": "workspace tool timed out"}
+    if process.returncode:
+        return {
+            "error_code": "execution_error",
+            "output": f"workspace tool failed (exit {process.returncode})\n{process.stderr}",
+        }
+    try:
+        reply = json.loads(process.stdout.rstrip().rsplit("\n", 1)[-1])
+        if isinstance(reply, dict) and isinstance(reply.get("output"), str):
+            return reply
+    except ValueError:
+        pass
+    return {"error_code": "execution_error", "output": "workspace tool returned invalid JSON"}
+
+
+def _collect_patch(git: GitCommand, excluded_paths: tuple[str, ...] = ()) -> str:
     """Stage everything under the working directory, read the diff, then unstage again."""
     if git(["rev-parse", "--is-inside-work-tree"]).returncode != 0:
         return ""
-    pathspec = [".", *_IGNORED_PATHS]
+    pathspec = [".", *_IGNORED_PATHS, *(f":(exclude,literal){p}" for p in excluded_paths)]
     git(["add", "-A", "--", *pathspec])
     try:
         return git(["diff", "--cached", "--binary", "--", *pathspec]).stdout
@@ -110,7 +135,27 @@ class LocalRunner:
         target = Path(path) if Path(path).is_absolute() else self.workdir / path
         target.write_text(content, encoding="utf-8")
 
-    def diff(self) -> str:
+    def run_workspace_tool(self, request: dict, timeout: int) -> dict:
+        try:
+            completed = subprocess.run(
+                [sys.executable, "-I", "-B", "-c", _workspace_tool_source()],
+                cwd=self.workdir,
+                input=json.dumps(request),
+                capture_output=True,
+                text=True,
+                timeout=timeout,
+            )
+        except subprocess.TimeoutExpired:
+            return {"error_code": "timeout", "output": "workspace tool timed out"}
+        return _workspace_reply(completed)
+
+    def workspace_path(self, path: Path) -> str | None:
+        target = path.resolve()
+        if target.is_relative_to(self.workdir):
+            return target.relative_to(self.workdir).as_posix()
+        return None
+
+    def diff(self, *, excluded_paths: tuple[str, ...] = ()) -> str:
         def git(args: list[str]) -> subprocess.CompletedProcess:
             return subprocess.run(
                 ["git", "-c", "core.fileMode=false", *args],
@@ -119,7 +164,7 @@ class LocalRunner:
                 text=True,
             )
 
-        return _collect_patch(git)
+        return _collect_patch(git, excluded_paths)
 
     def snapshot(self, base_sha: str) -> str:
         """Collect a patch against the base using a separate, disposable index."""
@@ -337,11 +382,42 @@ class DockerRunner:
         if proc.returncode != 0:
             raise RuntimeError(f"docker exec failed: {proc.stderr.strip()}")
 
-    def diff(self) -> str:
+    def run_workspace_tool(self, request: dict, timeout: int) -> dict:
+        if not self._started:
+            raise RuntimeError("container is not running; call start() first")
+        try:
+            completed = self._exec(
+                [
+                    "bash",
+                    "-lc",
+                    'exec timeout -s KILL "$1" python -I -B -c "$2"',
+                    "bash",
+                    str(timeout),
+                    _workspace_tool_source(),
+                ],
+                timeout=timeout + 15,
+                merge=False,
+                input_text=json.dumps(request),
+            )
+        except subprocess.TimeoutExpired:
+            return {"error_code": "timeout", "output": "workspace tool timed out"}
+        return _workspace_reply(completed)
+
+    def workspace_path(self, path: Path) -> str | None:
+        target = path.resolve()
+        if self.mount and target.is_relative_to(self.mount):
+            in_container = (
+                PurePosixPath(self.mount_target) / target.relative_to(self.mount).as_posix()
+            )
+            if in_container.is_relative_to(self.workdir):
+                return in_container.relative_to(self.workdir).as_posix()
+        return None
+
+    def diff(self, *, excluded_paths: tuple[str, ...] = ()) -> str:
         def git(args: list[str]) -> subprocess.CompletedProcess:
             return self._exec(["git", "-c", "core.fileMode=false", *args], timeout=60, merge=False)
 
-        return _collect_patch(git)
+        return _collect_patch(git, excluded_paths)
 
     def snapshot(self, base_sha: str) -> str:
         index = f"/tmp/patchloop-index-{uuid.uuid4().hex}"
@@ -359,17 +435,26 @@ class DockerRunner:
             self._exec(["rm", "-f", "--", index, f"{index}.lock"], timeout=10)
 
     def _exec(
-        self, argv: list[str], timeout: int, merge: bool = True
+        self, argv: list[str], timeout: int, merge: bool = True, input_text: str | None = None
     ) -> subprocess.CompletedProcess:
         proc = subprocess.Popen(
-            ["docker", "exec", "-w", self.workdir, self.name, *argv],
+            [
+                "docker",
+                "exec",
+                *(["-i"] if input_text is not None else []),
+                "-w",
+                self.workdir,
+                self.name,
+                *argv,
+            ],
+            stdin=subprocess.PIPE if input_text is not None else None,
             stdout=subprocess.PIPE,
             stderr=subprocess.STDOUT if merge else subprocess.PIPE,
             text=True,
             errors="replace",
         )
         try:
-            out, err = proc.communicate(timeout=timeout)
+            out, err = proc.communicate(input=input_text, timeout=timeout)
         except subprocess.TimeoutExpired:
             proc.kill()
             out, err = proc.communicate()

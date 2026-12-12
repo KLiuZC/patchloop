@@ -5,6 +5,7 @@ from pathlib import Path
 from ..command_policy import PolicyContext
 from ..command_runtime import CommandPolicy
 from ..loop import RunInterrupted, RunResult, run
+from ..tools import validate_tool_mode
 from .artifacts import ArtifactStore
 from .contracts import RepairResult, RepairTask, ValidationResult
 from .verifier import RunnerFactory, verify_patch
@@ -21,11 +22,14 @@ class RepairRunner:
         runner_factory: RunnerFactory,
         *,
         timeline: bool = False,
+        tool_mode: str = "bash",
     ):
+        validate_tool_mode(tool_mode)
         self.task = task
         self.artifacts = ArtifactStore(Path(artifacts_root))
         self.runner_factory = runner_factory
         self.timeline = timeline
+        self.tool_mode = tool_mode
 
     def run(self, llm) -> RepairResult:
         self.artifacts.require_empty()
@@ -71,6 +75,7 @@ class RepairRunner:
                         command_policy=command_policy,
                         on_event=event,
                         snapshot=snapshot,
+                        tool_mode=self.tool_mode,
                     )
                     patch = execution.patch
                     error = execution.error

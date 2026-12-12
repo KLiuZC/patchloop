@@ -49,10 +49,22 @@ FINISH_REQUIRED = (
     "A text reply does not submit the task. If your work is complete, call `finish` alone "
     "with a non-empty `summary`; otherwise continue using `bash`. The original call budget still applies."
 )
+STRUCTURED_FINISH_REQUIRED = FINISH_REQUIRED.replace("using `bash`", "using the available tools")
+
+STRUCTURED_RULES = """\
+- Use `search_code` and `find_symbol` to locate the relevant code, and `view_file` to inspect it by line range.
+- Use `edit_file` for exact replacements. Include enough context to make the original text unique. Review any syntax error before retrying.
+- Use `bash` to run tests and for operations the file tools do not cover.
+- When long output is saved, use `read_output` with the output ID and line range to retrieve relevant details."""
 
 
 def build_system_prompt(
-    environment: str, workdir: str, max_turns: int, explicit_finish: bool = False
+    environment: str,
+    workdir: str,
+    max_turns: int,
+    explicit_finish: bool = False,
+    *,
+    tool_mode: str = "bash",
 ) -> str:
     template = SYSTEM_PROMPT
     if explicit_finish:
@@ -63,6 +75,25 @@ def build_system_prompt(
             "When the task is done, stop calling tools and reply with one sentence describing the change.",
             "When the task is done, call `finish` alone with a non-empty `summary` describing the change. "
             "Do not combine `finish` with other tools in the same response. A text reply does not end the task.",
+        )
+    if tool_mode == "structured":
+        header = (
+            "Use the available tools to work on the repository and `finish` to submit the task. Rules:"
+            if explicit_finish
+            else "Use the available tools to work on the repository. Rules:"
+        )
+        template = (
+            template.replace("You act only through the `bash` tool. Rules:", header)
+            .replace(
+                "Use `bash` to work on the repository and `finish` to submit the task. Rules:",
+                header,
+            )
+            .replace(
+                "- Long output is truncated in the middle. Locate what you need with grep, head or sed -n before reading whole files.\n"
+                "- Make small, targeted edits (sed, a python one-liner, or a heredoc). Do not rewrite whole files unless necessary.",
+                STRUCTURED_RULES,
+            )
+            .replace("{max_turns} commands", "{max_turns} model calls")
         )
     return template.format(environment=environment, workdir=workdir, max_turns=max_turns)
 

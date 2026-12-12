@@ -3,6 +3,7 @@ import os
 import sqlite3
 import subprocess
 from pathlib import Path
+from typing import Annotated
 from uuid import UUID
 
 import typer
@@ -25,10 +26,21 @@ from .repair import (
 from .repair.judge import judge_repair
 from .sandbox import DockerRunner, LocalRunner
 from .subset import DEFAULT_REPOS, DIFFICULTY_MIX, breakdown, select_subset, write_subset
+from .tools import validate_tool_mode
 
 # no locals in tracebacks: they would include the API key
 app = typer.Typer(add_completion=False, no_args_is_help=True, pretty_exceptions_show_locals=False)
 console = Console()
+ToolModeOption = Annotated[
+    str, typer.Option("--tool-mode", help="Tool interface: bash (baseline) or structured.")
+]
+
+
+def _check_tool_mode(tool_mode: str, mode: str = "agent") -> None:
+    try:
+        validate_tool_mode(tool_mode, mode)
+    except ValueError as exc:
+        raise typer.BadParameter(str(exc), param_hint="--tool-mode") from exc
 
 
 @app.callback()
@@ -124,8 +136,10 @@ def run_command(
     explicit_finish: bool = typer.Option(
         False, "--explicit-finish", help="Require the finish tool to submit the task."
     ),
+    tool_mode: ToolModeOption = "bash",
 ):
     """Run the agent on a task inside a repository."""
+    _check_tool_mode(tool_mode)
     load_dotenv()
     if workdir is not None and not workdir.is_dir():
         raise typer.BadParameter(f"{workdir} is not a directory", param_hint="--workdir")
@@ -155,10 +169,12 @@ def run_command(
         if assistant["content"]:
             console.print(f"[dim]{escape(assistant['content'])}[/dim]")
         for tool in tools:
-            if tool["name"] == "finish":
-                console.print(f"[bold cyan]\\[{turn}][/] finish {escape(tool['arguments'])}")
-            else:
+            if tool["name"] == "bash":
                 console.print(f"[bold cyan]\\[{turn}][/] $ {escape(_cmd_of(tool['arguments']))}")
+            else:
+                console.print(
+                    f"[bold cyan]\\[{turn}][/] {escape(tool['name'])} {escape(tool['arguments'])}"
+                )
             console.print(escape(tool["output"]), style="dim")
 
     try:
@@ -172,6 +188,7 @@ def run_command(
                 on_turn=show,
                 budget_reminders=budget_reminders,
                 explicit_finish=explicit_finish,
+                tool_mode=tool_mode,
             )
     except RuntimeError as e:
         console.print(f"[red]{escape(str(e))}[/]")
@@ -226,8 +243,10 @@ def repair_command(
     verification_timeout: int = typer.Option(180, "--verification-timeout"),
     budget_reminders: bool = typer.Option(False, "--budget-reminders"),
     explicit_finish: bool = typer.Option(False, "--explicit-finish"),
+    tool_mode: ToolModeOption = "bash",
 ):
     """Run one repair attempt and independently verify its exact patch from a clean base."""
+    _check_tool_mode(tool_mode)
     load_dotenv()
     repo = repo.resolve()
     if not repo.is_dir():
@@ -284,7 +303,9 @@ def repair_command(
         explicit_finish=explicit_finish,
     )
     try:
-        result = RepairRunner(task, artifacts / task_id, runner_factory).run(llm)
+        result = RepairRunner(task, artifacts / task_id, runner_factory, tool_mode=tool_mode).run(
+            llm
+        )
     except Exception as e:
         console.print(f"[red]{escape(f'{type(e).__name__}: {e}')}[/]")
         raise typer.Exit(code=2)
@@ -326,8 +347,10 @@ def repair_swebench_command(
     judge_timeout: int = typer.Option(
         1800, "--judge-timeout", min=1, help="Official per-instance test timeout in seconds."
     ),
+    tool_mode: ToolModeOption = "bash",
 ):
     """Run one SWE-bench repair attempt and save an independently verified patch."""
+    _check_tool_mode(tool_mode)
     load_dotenv()
     try:
         llm = LLM(provider, model)
@@ -343,6 +366,7 @@ def repair_swebench_command(
             command_timeout=command_timeout,
             budget_reminders=budget_reminders,
             explicit_finish=explicit_finish,
+            tool_mode=tool_mode,
         )
     except (ValueError, RuntimeError) as e:
         console.print(f"[red]{escape(str(e))}[/]")
@@ -446,8 +470,10 @@ def _grade_saved_repair(artifacts: Path, harness_dir: Path | None, timeout: int)
 
 def _cmd_of(arguments: str) -> str:
     try:
-        return json.loads(arguments)["cmd"]
-    except Exception:
+        args = json.loads(arguments)
+        cmd = args.get("cmd", args.get("command"))
+        return cmd if isinstance(cmd, str) else arguments
+    except (TypeError, ValueError, AttributeError):
         return arguments
 
 
@@ -492,8 +518,10 @@ def eval_command(
         "--harness-dir",
         help="Where the harness writes logs and finds swe-bench-tasks ($SWEBENCH_WORKDIR, default ~/code/swebench-work).",
     ),
+    tool_mode: ToolModeOption = "bash",
 ):
     """Solve SWE-bench instances in their own images, then grade the patches with the official harness."""
+    _check_tool_mode(tool_mode, mode)
     load_dotenv()
     ids = list(instances or [])
     if instances_file:
@@ -554,6 +582,7 @@ def eval_command(
             budget_reminders=budget_reminders,
             explicit_finish=explicit_finish,
             command_policy=command_policy,
+            tool_mode=tool_mode,
         )
     except ValueError as e:
         console.print(f"[red]{escape(str(e))}[/]")
@@ -561,6 +590,18 @@ def eval_command(
     _print_summary(summary, out_dir)
     if summary.get("environment_failures") or summary.get("requires_review"):
         raise typer.Exit(code=2)
+
+
+@app.command("tool-metrics")
+def tool_metrics_command(
+    trajectory: Annotated[Path, typer.Argument(exists=True, dir_okay=False)],
+    target_files: list[str] | None = typer.Option(None, "--target-file"),
+):
+    """Compute tool-use metrics from a saved run without starting a model or sandbox."""
+    from .tool_metrics import summarize_tool_metrics
+
+    metrics = summarize_tool_metrics(trajectory, target_files or ())
+    typer.echo(json.dumps(metrics, indent=2, ensure_ascii=False))
 
 
 def _print_summary(summary: dict, out_dir: Path) -> None:
