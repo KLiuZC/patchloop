@@ -18,6 +18,7 @@ from .api.models import TaskRecord
 from .api.store import TaskStore
 from .llm import LLM
 from .repair import RepairResult, RepairRunner
+from .repair.artifacts import ArtifactStore
 from .sandbox import DockerRunner
 
 
@@ -125,7 +126,7 @@ def execute_task(record: TaskRecord, artifacts: Path) -> RepairResult:
         return runner
 
     task = record.to_repair_task()
-    return RepairRunner(task, artifacts, runner_factory).run(llm)
+    return RepairRunner(task, artifacts, runner_factory, timeline=True).run(llm)
 
 
 def cleanup_task(record: TaskRecord) -> None:
@@ -251,6 +252,7 @@ class TaskWorker:
                 _write_json(
                     artifacts / "worker-error.json", {"task_id": str(task.task_id), "error": error}
                 )
+                ArtifactStore(artifacts).event("worker_error", error=error)
             except OSError as write_error:
                 error += f"; error artifact unavailable: {type(write_error).__name__}"
             self.store.finish(

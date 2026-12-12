@@ -1,4 +1,5 @@
 import logging
+import re
 import sqlite3
 import subprocess
 from contextlib import asynccontextmanager
@@ -7,13 +8,14 @@ from pathlib import Path
 from uuid import UUID, uuid4
 
 import httpx
-from fastapi import FastAPI, HTTPException, Query, Request, Response
+from fastapi import FastAPI, Header, HTTPException, Query, Request, Response
 from fastapi.exception_handlers import request_validation_exception_handler
 from fastapi.exceptions import RequestValidationError
 from fastapi.middleware.trustedhost import TrustedHostMiddleware
-from fastapi.responses import FileResponse, JSONResponse
+from fastapi.responses import FileResponse, JSONResponse, StreamingResponse
 
 from .delivery import DeliveryService
+from .events import TERMINAL_STATUSES, stream_task_events
 from .github import GitHubIssueClient, GitHubReadError
 from .github_delivery import GitHubDeliveryService
 from .github_delivery_models import (
@@ -304,6 +306,29 @@ def create_app(
         if task is None:
             raise HTTPException(status_code=404, detail="Task not found")
         return task
+
+    @app.get("/tasks/{task_id}/events", response_class=StreamingResponse)
+    def get_task_events(
+        task_id: UUID, request: Request, last_event_id: str | None = Header(default=None)
+    ) -> StreamingResponse:
+        """Replay the event log and follow it until the task reaches a terminal state."""
+        state = store.event_stream_state(task_id)
+        if state is None:
+            raise HTTPException(status_code=404, detail="Task not found")
+        if not state["configured"] and state["status"] not in TERMINAL_STATUSES:
+            raise HTTPException(status_code=409, detail="Task has no execution configuration")
+        offset = 0
+        if last_event_id:
+            if not re.fullmatch(r"[0-9]{1,19}", last_event_id):
+                raise HTTPException(status_code=400, detail="Invalid Last-Event-ID")
+            offset = int(last_event_id)
+            if offset > (1 << 63) - 1:
+                raise HTTPException(status_code=400, detail="Invalid Last-Event-ID")
+        return StreamingResponse(
+            stream_task_events(request, store, task_id, offset),
+            media_type="text/event-stream",
+            headers={"Cache-Control": "no-cache, no-transform", "X-Accel-Buffering": "no"},
+        )
 
     @app.exception_handler(ReviewNotFound)
     async def review_not_found(request: Request, exc: ReviewNotFound):

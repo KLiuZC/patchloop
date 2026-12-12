@@ -1,6 +1,9 @@
 import time
+from functools import partial
 from pathlib import Path
 
+from ..command_policy import PolicyContext
+from ..command_runtime import CommandPolicy
 from ..loop import RunInterrupted, RunResult, run
 from .artifacts import ArtifactStore
 from .contracts import RepairResult, RepairTask, ValidationResult
@@ -11,16 +14,30 @@ from .workspace import WorktreeWorkspace
 class RepairRunner:
     """Run one coding attempt, then verify its exact patch from a clean base."""
 
-    def __init__(self, task: RepairTask, artifacts_root: Path, runner_factory: RunnerFactory):
+    def __init__(
+        self,
+        task: RepairTask,
+        artifacts_root: Path,
+        runner_factory: RunnerFactory,
+        *,
+        timeline: bool = False,
+    ):
         self.task = task
         self.artifacts = ArtifactStore(Path(artifacts_root))
         self.runner_factory = runner_factory
+        self.timeline = timeline
 
     def run(self, llm) -> RepairResult:
         self.artifacts.require_empty()
         started = time.time()
+        event = self.artifacts.event if self.timeline else None
         self.artifacts.write_task(self.task)
-        self.artifacts.event("run_started", task_id=self.task.task_id, base_sha=self.task.base_sha)
+        self.artifacts.event(
+            "run_started",
+            task_id=self.task.task_id,
+            base_sha=self.task.base_sha,
+            **({"timeline_version": 1} if event else {}),
+        )
         patch = ""
         execution = None
         error = ""
@@ -29,6 +46,17 @@ class RepairRunner:
             with WorktreeWorkspace(self.task.repo_path, self.task.base_sha) as workspace:
                 self.artifacts.event("workspace_ready", base_sha=self.task.base_sha)
                 with self.runner_factory(workspace.path, self.task.workdir) as runner:
+                    command_policy = None
+                    snapshot = None
+                    if event:
+                        cwd = str(runner.workdir)
+                        root = (
+                            cwd
+                            if self.task.workdir == "."
+                            else cwd.removesuffix(f"/{self.task.workdir}")
+                        )
+                        command_policy = CommandPolicy("audit", PolicyContext(root, cwd))
+                        snapshot = partial(runner.snapshot, self.task.base_sha)
                     execution = run(
                         self.task.goal,
                         llm,
@@ -40,6 +68,9 @@ class RepairRunner:
                         explicit_finish=self.task.explicit_finish,
                         run_id=self.task.task_id,
                         capture_errors=True,
+                        command_policy=command_policy,
+                        on_event=event,
+                        snapshot=snapshot,
                     )
                     patch = execution.patch
                     error = execution.error
@@ -48,12 +79,21 @@ class RepairRunner:
                     stop_reason=execution.stop_reason,
                     finished=execution.finished,
                     patch_present=bool(patch),
+                    **(
+                        {"usage": execution.usage_totals(), "error": execution.error}
+                        if event
+                        else {}
+                    ),
                 )
         except RunInterrupted as exc:
             interruption = exc
             execution = exc.result
             patch, error = execution.patch, execution.error
-            self.artifacts.event("execution_interrupted", error=error)
+            self.artifacts.event(
+                "execution_interrupted",
+                error=error,
+                **({"usage": execution.usage_totals()} if event else {}),
+            )
         except KeyboardInterrupt as exc:
             interruption = exc
             error = "repair interrupted"
@@ -77,7 +117,7 @@ class RepairRunner:
             )
         else:
             try:
-                validation = verify_patch(self.task, patch, self.runner_factory)
+                validation = verify_patch(self.task, patch, self.runner_factory, on_event=event)
             except (Exception, KeyboardInterrupt) as exc:
                 if isinstance(exc, KeyboardInterrupt):
                     interruption = exc
@@ -97,6 +137,7 @@ class RepairRunner:
             status=validation.status,
             patch_sha256=patch_hash or None,
             exit_code=validation.exit_code,
+            **({"error": validation.error} if event else {}),
         )
         result = RepairResult(
             task_id=self.task.task_id,

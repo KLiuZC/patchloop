@@ -1,4 +1,4 @@
-import { useState } from 'react'
+import { lazy, Suspense, useState } from 'react'
 import { useQuery } from '@tanstack/react-query'
 import { Link, useParams } from 'react-router-dom'
 import { motion as Motion } from 'motion/react'
@@ -20,13 +20,14 @@ import { artifactUrl, getTask } from '../lib/api'
 import { formatDuration, isActive, shortPath } from '../lib/task'
 import { CopyButton, ErrorNotice, LoadingState, StatusBadge } from '../components/ui'
 import DiffViewer from '../components/DiffViewer'
-import TaskLogs from '../components/TaskLogs'
 import ValidationPanel from '../components/ValidationPanel'
 import TaskOverview from '../components/TaskOverview'
 import { validTaskSource } from '../lib/github'
 import ReviewPanel from '../components/ReviewPanel'
 import { getReview } from '../lib/reviews'
 import { keepLatestReview } from '../lib/review-draft'
+
+const TaskLogs = lazy(() => import('../components/TaskLogs'))
 
 const tabs = [
   { id: 'overview', label: '概览', icon: FolderGit2 },
@@ -238,7 +239,11 @@ export default function TaskDetail() {
               />
             )}
             {tab === 'diff' && <DiffViewer patch={task.result?.patch} />}
-            {tab === 'logs' && <TaskLogs task={task} />}
+            {tab === 'logs' && (
+              <Suspense fallback={<LoadingState label="正在读取执行日志…" />}>
+                <TaskLogs task={task} />
+              </Suspense>
+            )}
             {tab === 'validation' && <ValidationPanel validation={task.result?.validation} />}
             {tab === 'review' && <ReviewPanel key={taskId} taskId={taskId} source={source} />}
           </Motion.div>

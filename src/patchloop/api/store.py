@@ -208,6 +208,17 @@ class TaskStore:
             ).fetchone()
         return self._decode(row) if row is not None else None
 
+    def event_stream_state(self, task_id: UUID) -> sqlite3.Row | None:
+        with self._connection() as connection:
+            return connection.execute(
+                """
+                SELECT status, artifacts_dir, validation_status, error,
+                    execution_json IS NOT NULL AS configured
+                FROM tasks WHERE task_id = ?
+                """,
+                (str(task_id),),
+            ).fetchone()
+
     def list_tasks(
         self, *, limit: int = 20, status: TaskStatus | None = None, cursor: str | None = None
     ) -> TaskPage:

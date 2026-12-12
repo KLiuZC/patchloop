@@ -1,6 +1,7 @@
 import json
 import time
 import uuid
+from contextlib import nullcontext
 from dataclasses import dataclass, field
 from pathlib import Path
 from typing import Callable
@@ -9,8 +10,8 @@ from .llm import LLM, estimate_cost
 from .eval_usage import normalize_usage
 from .command_runtime import COUNT_FIELDS, CommandPolicy, count_policy_event
 from .prompts import FINISH_REQUIRED, build_system_prompt, budget_reminder
-from .tools import FINISH_TOOL, TOOLS, bash
-from .trajectory import Trajectory
+from .tools import FINISH_TOOL, TOOLS, bash, truncate
+from .trajectory import EventSink, Trajectory, record_command
 
 
 @dataclass
@@ -34,6 +35,15 @@ class RunResult:
     unreported_http_attempts: int = 0
     missing_usage: bool = False
     known_cost: float | None = None
+
+    def usage_totals(self) -> dict:
+        return {
+            "prompt_tokens": self.prompt_tokens,
+            "cached_tokens": self.cached_tokens,
+            "completion_tokens": self.completion_tokens,
+            "cost": self.cost,
+            "known_cost": self.known_cost,
+        }
 
 
 class RunInterrupted(KeyboardInterrupt):
@@ -65,6 +75,8 @@ def run(
     capture_errors: bool = False,
     command_policy: CommandPolicy | None = None,
     on_policy: Callable[[dict], None] | None = None,
+    on_event: EventSink | None = None,
+    snapshot: Callable[[], str] | None = None,
 ) -> RunResult:
     run_id = run_id or time.strftime("%Y%m%d-%H%M%S") + "-" + uuid.uuid4().hex[:6]
     run_started = time.time()
@@ -155,6 +167,15 @@ def run(
                     seconds=round(time.time() - started, 2),
                 )
                 raise
+            if on_event:
+                _update_cost(result, llm.model)
+                on_event(
+                    "model_response",
+                    turn=turn,
+                    content=assistant["content"],
+                    reasoning_content=assistant.get("reasoning_content"),
+                    usage=result.usage_totals(),
+                )
             messages.append(assistant)
             tool_records = []
             calls = msg.tool_calls or []
@@ -165,6 +186,8 @@ def run(
                 count_policy_event(result.command_policy_counts, event)
                 if on_policy:
                     on_policy({"turn": turn, **event})
+                if on_event:
+                    on_event("command_policy", turn=turn, phase="repair", **event)
 
             try:
                 for call in calls:
@@ -185,6 +208,8 @@ def run(
                             timeout,
                             command_policy=command_policy,
                             on_policy=record_policy,
+                            on_event=on_event,
+                            turn=turn,
                         )
                     messages.append({"role": "tool", "tool_call_id": call.id, "content": output})
                     tool_records.append(
@@ -206,11 +231,22 @@ def run(
                 )
             if on_turn:
                 on_turn(turn, assistant, tool_records)
+            if snapshot and on_event:
+                try:
+                    patch = snapshot()
+                except Exception as exc:
+                    on_event(
+                        "patch_snapshot_error", turn=turn, error=f"{type(exc).__name__}: {exc}"
+                    )
+                else:
+                    on_event("patch_snapshot", turn=turn, patch=patch)
 
             if submission is not None:
                 result.finished = True
                 result.final_message = submission
                 result.stop_reason = "finish"
+                if on_event:
+                    on_event("model_summary", turn=turn, content=submission)
                 break
             if not calls:
                 if not explicit_finish:
@@ -258,14 +294,7 @@ def run(
                 "; " if result.error else ""
             ) + f"patch snapshot failed: {type(exc).__name__}: {exc}"
     result.seconds = round(time.time() - run_started, 1)
-    result.known_cost = estimate_cost(
-        llm.model, result.prompt_tokens, result.cached_tokens, result.completion_tokens
-    )
-    result.cost = (
-        result.known_cost
-        if not result.missing_usage and not result.unreported_http_attempts and failure is None
-        else None
-    )
+    _update_cost(result, llm.model, failed=failure is not None)
     try:
         traj.close(result)
     except KeyboardInterrupt as exc:
@@ -291,6 +320,17 @@ def _accumulate_usage(result, usage):
     else:
         result.missing_usage = True
     return counts
+
+
+def _update_cost(result: RunResult, model: str, *, failed: bool = False) -> None:
+    result.known_cost = estimate_cost(
+        model, result.prompt_tokens, result.cached_tokens, result.completion_tokens
+    )
+    result.cost = (
+        result.known_cost
+        if not result.missing_usage and not result.unreported_http_attempts and not failed
+        else None
+    )
 
 
 def _finish_summary(arguments: str) -> str:
@@ -326,7 +366,9 @@ def _assistant_message(msg) -> dict:
     return out
 
 
-def _execute(call, runner, timeout: int, *, command_policy=None, on_policy=None) -> str:
+def _execute(
+    call, runner, timeout: int, *, command_policy=None, on_policy=None, on_event=None, turn=None
+) -> str:
     if call.function.name != "bash":
         return f"unknown tool {call.function.name!r}; only `bash` is available"
     try:
@@ -339,11 +381,25 @@ def _execute(call, runner, timeout: int, *, command_policy=None, on_policy=None)
         return f"invalid arguments ({e}); expected a JSON object with a string field 'cmd'"
     if not isinstance(cmd, str):
         return "invalid arguments: 'cmd' must be a string"
-    if command_policy is not None:
-        event = command_policy.inspect(cmd, call.id)
-        if event is not None:
-            if on_policy:
-                on_policy(event)
-            if event["action"] == "block":
-                return command_policy.rejection(event)
-    return bash(cmd, runner, timeout=timeout)
+    log = (
+        record_command(on_event, cmd, tool_call_id=call.id, phase="repair", turn=turn)
+        if on_event
+        else nullcontext()
+    )
+    with log as outcome:
+        if command_policy is not None:
+            event = command_policy.inspect(cmd, call.id)
+            if event is not None:
+                if on_policy:
+                    on_policy(event)
+                if event["action"] == "block":
+                    output = command_policy.rejection(event)
+                    if outcome is not None:
+                        outcome.update(output=output, blocked=True)
+                    return output
+        if outcome is None:
+            return bash(cmd, runner, timeout=timeout)
+        completed = runner.run_result(cmd, timeout)
+        output = truncate(completed.display(timeout)) or "[no output]"
+        outcome.update(output=output, exit_code=completed.exit_code, timed_out=completed.timed_out)
+        return output
