@@ -15,6 +15,15 @@ from fastapi.middleware.trustedhost import TrustedHostMiddleware
 from fastapi.responses import FileResponse, JSONResponse, StreamingResponse
 
 from .delivery import DeliveryService
+from .demo import (
+    ReadOnlyDemoMiddleware,
+    ServiceStatus,
+    allowed_hosts_for,
+    demo_mode_enabled,
+    resolve_db_path,
+    resolve_demo_root,
+    seed_demo_data,
+)
 from .events import TERMINAL_STATUSES, stream_task_events
 from .github import GitHubIssueClient, GitHubReadError
 from .github_delivery import GitHubDeliveryService
@@ -95,7 +104,7 @@ def _repository_base(submission: TaskSubmission, server_directory: Path) -> tupl
 
 
 def create_app(
-    db_path: Path = Path("data/tasks.sqlite3"),
+    db_path: Path | None = None,
     *,
     deliveries_root: Path | None = None,
     github_transport: httpx.BaseTransport | None = None,
@@ -103,8 +112,15 @@ def create_app(
     github_publish_transport=None,
     github_token_provider=None,
     github_pusher=None,
+    demo_mode: bool | None = None,
+    allowed_hosts: list[str] | None = None,
+    demo_root: Path | None = None,
 ) -> FastAPI:
     """Create the task API. No worker, model client or Docker container is started."""
+    db_path = resolve_db_path(db_path)
+    demo_mode = demo_mode_enabled(demo_mode)
+    demo_root = resolve_demo_root(db_path, demo_root)
+    hosts = allowed_hosts_for(demo_mode, allowed_hosts)
     store = TaskStore(Path(db_path))
     delivery_service = DeliveryService(store, deliveries_root)
     github_delivery = GitHubDeliveryService(store, delivery_service)
@@ -124,6 +140,8 @@ def create_app(
     @asynccontextmanager
     async def lifespan(app: FastAPI):
         store.initialize()
+        if demo_mode:
+            seed_demo_data(store, demo_root)
         repositories.recover_interrupted()
         yield
 
@@ -133,9 +151,10 @@ def create_app(
         description="Submit repair requests, query worker progress and download repair artifacts.",
         lifespan=lifespan,
     )
-    app.add_middleware(
-        TrustedHostMiddleware, allowed_hosts=["localhost", "127.0.0.1"], www_redirect=False
-    )
+    if demo_mode:
+        app.add_middleware(ReadOnlyDemoMiddleware)
+    app.add_middleware(TrustedHostMiddleware, allowed_hosts=hosts, www_redirect=False)
+    app.state.demo_mode = demo_mode
     app.state.task_store = store
     app.state.delivery_service = delivery_service
     app.state.github_delivery_service = github_delivery
@@ -204,6 +223,11 @@ def create_app(
     @app.exception_handler(PreparationNotFound)
     async def preparation_missing(request: Request, exc: PreparationNotFound):
         return JSONResponse(status_code=404, content={"detail": str(exc)})
+
+    @app.get("/health", response_model=ServiceStatus)
+    def health() -> ServiceStatus:
+        """Report process health and whether write APIs are locked to the read-only demo."""
+        return ServiceStatus(demo_mode=demo_mode)
 
     @app.post("/repositories/prepare", response_model=RepositoryPreparationResult, status_code=201)
     def prepare_repository(

@@ -1,8 +1,10 @@
 import { useEffect } from 'react'
 import { Link, NavLink, Outlet, useLocation } from 'react-router-dom'
 import { ArrowUpRight, CircleHelp, FolderGit2, Layers3, PanelLeft, Plus } from 'lucide-react'
+import { useDemoMode } from '../lib/demo'
 
 export default function Layout() {
+  const demoMode = useDemoMode()
   const location = useLocation()
   const section =
     location.pathname === '/tasks/github'
@@ -40,20 +42,24 @@ export default function Layout() {
             <Layers3 size={18} />
             <span>修复任务</span>
           </Link>
-          <NavLink
-            to="/tasks/new"
-            className={({ isActive }) => `nav-item ${isActive ? 'active' : ''}`}
-          >
-            <Plus size={18} />
-            <span>新建任务</span>
-          </NavLink>
-          <NavLink
-            to="/tasks/github"
-            className={({ isActive }) => `nav-item ${isActive ? 'active' : ''}`}
-          >
-            <FolderGit2 size={18} />
-            <span>GitHub Issue</span>
-          </NavLink>
+          {!demoMode && (
+            <NavLink
+              to="/tasks/new"
+              className={({ isActive }) => `nav-item ${isActive ? 'active' : ''}`}
+            >
+              <Plus size={18} />
+              <span>新建任务</span>
+            </NavLink>
+          )}
+          {!demoMode && (
+            <NavLink
+              to="/tasks/github"
+              className={({ isActive }) => `nav-item ${isActive ? 'active' : ''}`}
+            >
+              <FolderGit2 size={18} />
+              <span>GitHub Issue</span>
+            </NavLink>
+          )}
         </nav>
         <div className="sidebar-bottom">
           <details className="help-popover">
@@ -61,16 +67,30 @@ export default function Layout() {
               <CircleHelp size={17} />
               <span>如何开始</span>
             </summary>
-            <p>提交修复要求后，由独立 worker 处理。选择一条任务，就能查看补丁与测试结果。</p>
-            <p>刷新或关闭网页不会终止后台任务。</p>
+            <p>
+              {demoMode
+                ? '这是只读演示，可以浏览已完成任务、补丁和回放。'
+                : '提交修复要求后，由独立 worker 处理。选择一条任务，就能查看补丁与测试结果。'}
+            </p>
+            <p>
+              {demoMode
+                ? '演示数据不会写入仓库，也不会调用模型。'
+                : '刷新或关闭网页不会终止后台任务。'}
+            </p>
           </details>
           <span className="local-label">
             <span className="small-dot" />
-            本地工作空间
+            {demoMode ? '只读演示' : '本地工作空间'}
             <ArrowUpRight size={13} />
           </span>
         </div>
       </aside>
+      {demoMode && (
+        <div className="demo-banner" role="status">
+          <strong>只读在线演示</strong>
+          <span>可以浏览任务、补丁、审查证据和时间线回放。创建、审批和发布已关闭。</span>
+        </div>
+      )}
       <div className="workspace">
         <header className="topbar">
           <div className="breadcrumb">

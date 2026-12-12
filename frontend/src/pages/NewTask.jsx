@@ -3,11 +3,13 @@ import { useMutation, useQueryClient } from '@tanstack/react-query'
 import { Link, useNavigate } from 'react-router-dom'
 import { ArrowLeft, ArrowUpRight, FlaskConical, LoaderCircle } from 'lucide-react'
 import { createTask } from '../lib/api'
+import { useDemoMode } from '../lib/demo'
 import { buildTaskPayload, defaultForm, modelPresets, validateTaskForm } from '../lib/task'
 import { ErrorNotice } from '../components/ui'
 import TaskConfiguration, { Field } from '../components/TaskConfiguration'
 
 export default function NewTask() {
+  const demoMode = useDemoMode()
   const [form, setForm] = useState({ ...defaultForm })
   const [errors, setErrors] = useState({})
   const submitting = useRef(false)
@@ -76,6 +78,20 @@ export default function NewTask() {
     } finally {
       submitting.current = false
     }
+  }
+
+  if (demoMode) {
+    return (
+      <div className="page new-task-page">
+        <Link className="back-link" to="/tasks">
+          <ArrowLeft size={15} />
+          返回任务列表
+        </Link>
+        <p className="notice notice-info" role="status">
+          只读演示不能创建任务。可以返回列表查看已有任务、补丁和时间线回放。
+        </p>
+      </div>
+    )
   }
 
   return (

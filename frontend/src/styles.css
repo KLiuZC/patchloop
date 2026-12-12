@@ -104,6 +104,37 @@ pre,
   grid-template-columns: 14.125rem minmax(0, 1fr);
   min-height: 100dvh;
 }
+.demo-banner {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0.5rem 0.875rem;
+  align-items: baseline;
+  padding: 0.625rem 1.5rem;
+  background: #eef2ff;
+  color: #3d4a86;
+  border-bottom: 1px solid #d9e0f5;
+  font-size: 0.875rem;
+}
+.demo-banner strong {
+  font-weight: 650;
+}
+.workbench:has(.demo-banner) {
+  grid-template-rows: auto minmax(0, 1fr);
+}
+.workbench:has(.demo-banner) .demo-banner {
+  grid-column: 1 / -1;
+  grid-row: 1;
+}
+.workbench:has(.demo-banner) .sidebar {
+  grid-column: 1;
+  grid-row: 2;
+  height: auto;
+  min-height: calc(100dvh - 2.75rem);
+}
+.workbench:has(.demo-banner) .workspace {
+  grid-column: 2;
+  grid-row: 2;
+}
 .sidebar {
   height: 100dvh;
   position: sticky;
