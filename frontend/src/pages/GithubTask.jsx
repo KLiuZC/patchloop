@@ -9,6 +9,7 @@ import {
   getPreparation,
   createIssueTask,
 } from '../lib/github'
+import { useDemoMode } from '../lib/demo'
 import { newGithubDraft, readGithubDraft, saveGithubDraft } from '../lib/github-draft'
 import { buildTaskPayload, formatDate, modelPresets, validateTaskForm } from '../lib/task'
 import { CopyButton, ErrorNotice, LoadingState } from '../components/ui'
@@ -19,6 +20,7 @@ import IssueBody from '../components/IssueBody'
 const operations = { issue: importIssue, repository: prepareRepository, task: createIssueTask }
 
 export default function GithubTask() {
+  const demoMode = useDemoMode()
   const [flow, setFlow] = useState(readGithubDraft)
   const [editingSource, setEditingSource] = useState(() =>
     Boolean(flow.sourceId && flow.pending?.stage === 'issue'),
@@ -311,6 +313,20 @@ export default function GithubTask() {
           </div>
         )}
       </>
+    )
+  }
+
+  if (demoMode) {
+    return (
+      <div className="page github-task-page">
+        <Link className="back-link" to="/tasks">
+          <ArrowLeft size={15} />
+          返回任务列表
+        </Link>
+        <p className="notice notice-info" role="status">
+          只读演示不能导入 Issue 或创建任务。可以返回列表查看已有任务。
+        </p>
+      </div>
     )
   }
 

@@ -23,6 +23,7 @@ import { formatDate } from '../lib/task'
 import { CopyButton, ErrorNotice, LoadingState } from './ui'
 import GitHubIcon from './GitHubIcon'
 import ReviewStepHeading from './ReviewStepHeading'
+import { useDemoMode } from '../lib/demo'
 import Select from './Select'
 import MarkdownBody from './MarkdownBody'
 
@@ -141,7 +142,7 @@ function PublicationRecord({ record, onResume, disabled }) {
           collapseLabel="已确认的 PR 内容"
         />
       </div>
-      {record.status !== 'completed' && (
+      {record.status !== 'completed' && onResume && (
         <div className="publication-actions">
           <button
             type="button"
@@ -163,6 +164,7 @@ function PublicationRecord({ record, onResume, disabled }) {
 }
 
 export default function GitHubPublicationPanel({ taskId, source, reviewState, deliveryState }) {
+  const demoMode = useDemoMode()
   const client = useQueryClient()
   const key = ['github-publications', taskId]
   const [form, setForm] = useState(() =>
@@ -441,7 +443,7 @@ export default function GitHubPublicationPanel({ taskId, source, reviewState, de
       {state.isPending && <LoadingState label="正在读取发布记录…" />}
       {state.isError && <Feedback error={state.error} />}
       {saved.error && <Feedback error={{ message: saved.error }} />}
-      {state.data && !state.data.configured && (
+      {state.data && !state.data.configured && !demoMode && (
         <p className="notice notice-info">
           尚未配置 GitHub 发布凭证。可以先生成预览，配置后端后再检查远端。
         </p>
@@ -450,8 +452,12 @@ export default function GitHubPublicationPanel({ taskId, source, reviewState, de
         <PublicationRecord
           record={current}
           disabled={busy || unavailable || !state.data?.configured}
-          onResume={resume}
+          onResume={demoMode ? undefined : resume}
         />
+      ) : demoMode ? (
+        <p className="notice notice-info" role="status">
+          只读演示不能生成预览或发布 PR。
+        </p>
       ) : (
         <>
           {!ready && <p className="publication-help">完成当前审查的本地交付后，可以准备发布。</p>}
@@ -577,7 +583,7 @@ export default function GitHubPublicationPanel({ taskId, source, reviewState, de
           )}
         </>
       )}
-      {pending && !busy && (
+      {pending && !busy && !demoMode && (
         <div className="notice notice-warning publication-pending">
           <strong>有一条发布请求尚未确认</strong>
           <p>刷新只读取已有记录。恢复时沿用原请求，不更换发布内容。</p>
@@ -623,7 +629,7 @@ export default function GitHubPublicationPanel({ taskId, source, reviewState, de
                 key={record.publication_id}
                 record={record}
                 disabled={busy || unavailable || !state.data?.configured}
-                onResume={resume}
+                onResume={demoMode ? undefined : resume}
               />
             ))}
         </details>

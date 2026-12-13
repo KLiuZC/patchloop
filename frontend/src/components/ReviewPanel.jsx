@@ -25,6 +25,7 @@ import IssueSourcePanel from './IssueSourcePanel'
 import VerificationCommand from './VerificationCommand'
 import ReviewStepHeading from './ReviewStepHeading'
 import { ErrorNotice, LoadingState, ReviewBadge } from './ui'
+import { useDemoMode } from '../lib/demo'
 
 function EvidenceDetails({ evidence, label = '审查依据' }) {
   if (!evidence) return null
@@ -54,6 +55,7 @@ export default function ReviewPanel({ taskId, source }) {
 }
 
 function ReviewSession({ taskId, source }) {
+  const demoMode = useDemoMode()
   const client = useQueryClient()
   const [pending, setPending] = useState(() => readPendingReview(taskId))
   const [comment, setComment] = useState(
@@ -269,7 +271,8 @@ function ReviewSession({ taskId, source }) {
     !snapshot.isError &&
     !changed &&
     !conflict
-  const showEditor = !settled || editingDecision || Boolean(pending) || Boolean(comment)
+  const showEditor =
+    !demoMode && (!settled || editingDecision || Boolean(pending) || Boolean(comment))
 
   return (
     <div className="review-layout">
@@ -368,7 +371,7 @@ function ReviewSession({ taskId, source }) {
               <span>第 {decision.revision} 次审查</span>
             </div>
             <p className="review-comment">{decision.comment || '未填写意见。'}</p>
-            {!showEditor && (
+            {!demoMode && !showEditor && (
               <button
                 type="button"
                 className="button button-quiet button-small"
@@ -379,6 +382,11 @@ function ReviewSession({ taskId, source }) {
               </button>
             )}
           </div>
+        )}
+        {demoMode && (
+          <p className="notice notice-info" role="status">
+            只读演示不能提交或修改审查。上方仍可核对补丁和审查证据。
+          </p>
         )}
         {showEditor && (
           <>
@@ -443,7 +451,7 @@ function ReviewSession({ taskId, source }) {
             </div>
           </>
         )}
-        {pending && (
+        {pending && !demoMode && (
           <div className="notice notice-warning review-retry">
             <div>
               <strong>有一条审查提交尚未确认</strong>

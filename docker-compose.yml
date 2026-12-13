@@ -1,0 +1,49 @@
+name: patchloop-demo
+
+services:
+  api:
+    build:
+      context: .
+      dockerfile: Dockerfile
+    environment:
+      PATCHLOOP_DEMO_MODE: "1"
+      PATCHLOOP_DB_PATH: /data/tasks.sqlite3
+      PATCHLOOP_DEMO_ROOT: /data/demo
+      PATCHLOOP_ALLOWED_HOSTS: ${PATCHLOOP_ALLOWED_HOSTS:-}
+    volumes:
+      - demo-data:/data
+    expose:
+      - "8000"
+    healthcheck:
+      test:
+        [
+          "CMD",
+          "python",
+          "-c",
+          "import urllib.request; urllib.request.urlopen('http://127.0.0.1:8000/health', timeout=3)",
+        ]
+      interval: 10s
+      timeout: 5s
+      retries: 8
+      start_period: 40s
+    restart: unless-stopped
+
+  web:
+    build:
+      context: ./frontend
+      dockerfile: Dockerfile
+    ports:
+      - "${PATCHLOOP_DEMO_BIND:-127.0.0.1}:8080:80"
+    depends_on:
+      api:
+        condition: service_healthy
+    healthcheck:
+      test: ["CMD", "wget", "-q", "-O", "/dev/null", "http://127.0.0.1/"]
+      interval: 10s
+      timeout: 5s
+      retries: 5
+      start_period: 10s
+    restart: unless-stopped
+
+volumes:
+  demo-data:

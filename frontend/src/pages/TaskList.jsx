@@ -2,6 +2,7 @@ import { useInfiniteQuery } from '@tanstack/react-query'
 import { Link, useSearchParams } from 'react-router-dom'
 import { ArrowDown, ArrowRight, FolderGit2, Layers3, Plus, RefreshCw } from 'lucide-react'
 import { listTasks } from '../lib/api'
+import { useDemoMode } from '../lib/demo'
 import { executionStates, formatDate, shortPath } from '../lib/task'
 import { EmptyState, ErrorNotice, LoadingState, StatusBadge } from '../components/ui'
 import Select from '../components/Select'
@@ -11,7 +12,26 @@ const statusOptions = [
   ...Object.entries(executionStates).map(([value, info]) => ({ value, label: info.label })),
 ]
 
+function NewTaskAction({ compact = false }) {
+  const demoMode = useDemoMode()
+  if (demoMode) {
+    return (
+      <button type="button" className="button button-primary" disabled title="只读演示不能新建任务">
+        <Plus size={compact ? 16 : 17} />
+        新建任务
+      </button>
+    )
+  }
+  return (
+    <Link to="/tasks/new" className="button button-primary">
+      <Plus size={compact ? 16 : 17} />
+      新建任务
+    </Link>
+  )
+}
+
 export default function TaskList() {
+  const demoMode = useDemoMode()
   const [params, setParams] = useSearchParams()
   const rawStatus = params.get('status')
   const status = Object.hasOwn(executionStates, rawStatus) ? rawStatus : undefined
@@ -41,10 +61,7 @@ export default function TaskList() {
           </h1>
           <p>查看任务状态、代码改动和验证结果。</p>
         </div>
-        <Link to="/tasks/new" className="button button-primary">
-          <Plus size={17} />
-          新建任务
-        </Link>
+        <NewTaskAction />
       </div>
       <section className="task-panel" aria-label="任务列表">
         <div className="list-toolbar">
@@ -147,16 +164,15 @@ export default function TaskList() {
                     查看全部任务
                   </button>
                 ) : (
-                  <Link to="/tasks/new" className="button button-primary">
-                    <Plus size={16} />
-                    新建任务
-                  </Link>
+                  <NewTaskAction compact />
                 )
               }
             >
               {status
                 ? '可以切换执行状态，查看其他任务。'
-                : '选择一个仓库，描述需要修复的问题。补丁和验证结果会保存在这里。'}
+                : demoMode
+                  ? '演示里还没有任务。'
+                  : '选择一个仓库，描述需要修复的问题。补丁和验证结果会保存在这里。'}
             </EmptyState>
           )
         )}

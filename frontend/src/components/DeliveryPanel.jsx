@@ -13,6 +13,7 @@ import {
   submitDelivery,
 } from '../lib/delivery'
 import { CopyButton, ErrorNotice, LoadingState } from './ui'
+import { useDemoMode } from '../lib/demo'
 import ReviewStepHeading from './ReviewStepHeading'
 import GitHubPublicationPanel from './GitHubPublicationPanel'
 
@@ -39,6 +40,7 @@ export default function DeliveryPanel({ taskId, reviewState, variant = 'default'
 }
 
 function DeliverySession({ taskId, reviewState, variant, githubSource }) {
+  const demoMode = useDemoMode()
   const [plan, setPlan] = useState(null)
   const [pending, setPending] = useState(() => readPendingDelivery(taskId))
   const [loading, setLoading] = useState(true)
@@ -378,7 +380,7 @@ function DeliverySession({ taskId, reviewState, variant, githubSource }) {
             </button>
           </div>
         )}
-        {!summaryOnly && <p className="muted">接受补丁后，可生成独立修改分支。</p>}
+        {!summaryOnly && !demoMode && <p className="muted">接受补丁后，可生成独立修改分支。</p>}
         {loading && <LoadingState label="正在读取交付计划…" />}
         {readError && <ErrorNotice error={readError} />}
         {summaryOnly && !accepted && (
@@ -497,7 +499,7 @@ function DeliverySession({ taskId, reviewState, variant, githubSource }) {
                 >
                   核对交付结果
                 </button>
-                {!preparing && (
+                {!demoMode && !preparing && (
                   <button
                     type="button"
                     className="button button-quiet button-small"
@@ -513,7 +515,12 @@ function DeliverySession({ taskId, reviewState, variant, githubSource }) {
         )}
         {error && <ErrorNotice error={error} />}
         {feedback && <p role="status">{feedback}</p>}
-        {!summaryOnly && (
+        {demoMode && (
+          <p className="notice notice-info" role="status">
+            只读演示不能生成分支或发布。
+          </p>
+        )}
+        {!summaryOnly && !demoMode && (
           <div className="delivery-actions">
             <button
               type="button"
