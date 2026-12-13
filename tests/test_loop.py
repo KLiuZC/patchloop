@@ -442,3 +442,182 @@ def test_budget_reminder_and_system_prompt_agree_on_finish(tmp_path):
         reminder = llm.requests[turn - 1][-1]["content"]
         assert f"{remaining} model calls remain" in reminder
         assert "call `finish` alone" in reminder and "stop calling tools" not in reminder
+
+
+def test_structured_run_keeps_history_and_records_offloads_and_edits(tmp_path):
+    import re
+    import subprocess
+
+    from patchloop.command_policy import PolicyContext
+    from patchloop.command_runtime import CommandPolicy
+    from patchloop.sandbox import CommandResult
+    from patchloop.tool_metrics import summarize_tool_metrics
+    from patchloop.tools import MAX_OUTPUT_CHARS
+
+    repo = tmp_path / "project"
+    repo.mkdir()
+    for args in [
+        ("init", "-q"),
+        ("config", "user.email", "test@example.com"),
+        ("config", "user.name", "Test"),
+    ]:
+        subprocess.run(["git", *args], cwd=repo, check=True)
+    (repo / "math_ops.py").write_text("def add(a, b):\n    return a - b\n")
+    (repo / "search.txt").write_text("".join(f"needle {i} {'x' * 150}\n" for i in range(65)))
+    subprocess.run(["git", "add", "."], cwd=repo, check=True)
+    subprocess.run(["git", "commit", "-qm", "base"], cwd=repo, check=True)
+
+    test_output = "pytest start\n" + "test output\n" * 500 + "FAILED tests/test_math.py\n"
+
+    class ScriptedRunner(LocalRunner):
+        def run_result(self, cmd, timeout):
+            if cmd == "pytest -q":
+                return CommandResult(test_output, 1)
+            if cmd.startswith("grep -R"):
+                pytest.fail("the enforced policy must block this command")
+            return super().run_result(cmd, timeout)
+
+    def operation(call_id, name, **arguments):
+        return tool_call(call_id, json.dumps(arguments), name)
+
+    def output_id(content):
+        return re.search(r"out-[0-9a-f]{32}", content).group()
+
+    class ScriptedLLM(FakeLLM):
+        def chat(self, messages, tools):
+            request = len(self.requests) + 1
+            tool_messages = {
+                m["tool_call_id"]: m["content"] for m in messages if m["role"] == "tool"
+            }
+            if request == 1:
+                calls = [
+                    operation("outside", "view_file", path="../secret"),
+                    operation("search", "search_code", query="needle"),
+                ]
+            elif request == 2:
+                calls = [
+                    operation("view", "view_file", path="math_ops.py"),
+                    operation(
+                        "search-read",
+                        "read_output",
+                        output_id=output_id(tool_messages["search"]),
+                        start_line=10,
+                        end_line=12,
+                    ),
+                    operation("blocked", "bash", cmd="grep -R needle /"),
+                    operation("test", "bash", cmd="pytest -q"),
+                ]
+            elif request == 3:
+                test_id = output_id(tool_messages["test"])
+                calls = [
+                    operation(
+                        "test-read", "read_output", output_id=test_id, start_line=275, end_line=275
+                    ),
+                    operation(
+                        "read-error", "read_output", output_id=test_id, start_line=502, end_line=800
+                    ),
+                    operation(
+                        "no-match", "edit_file", path="math_ops.py", old_str="missing", new_str="0"
+                    ),
+                    operation(
+                        "duplicates", "edit_file", path="math_ops.py", old_str="a", new_str="1"
+                    ),
+                    operation(
+                        "rollback", "edit_file", path="math_ops.py", old_str="a - b", new_str="("
+                    ),
+                ]
+            elif request == 4:
+                calls = [
+                    operation(
+                        "edit", "edit_file", path="math_ops.py", old_str="a - b", new_str="a + b"
+                    )
+                ]
+            else:
+                calls = [operation("finish", "finish", summary="Correct addition")]
+            self.replies = iter([message(tool_calls=calls)])
+            return super().chat(messages, tools)
+
+    llm = ScriptedLLM([])
+    timeline = []
+    result = run(
+        "fix addition",
+        llm,
+        ScriptedRunner(repo),
+        traj_dir=repo / "traj",
+        command_policy=CommandPolicy("enforce", PolicyContext(str(repo), str(repo))),
+        on_event=lambda kind, **fields: timeline.append({"type": kind, **fields}),
+        explicit_finish=True,
+        tool_mode="structured",
+    )
+    assert result.finished and result.stop_reason == "finish"
+    assert result.command_policy_counts["blocked"] == 1
+    assert "+    return a + b" in result.patch and "traj/" not in result.patch
+    for prior, later in zip(llm.requests, llm.requests[1:]):
+        assert later[: len(prior)] == prior
+    assert {tool["function"]["name"] for tool in llm.tool_definitions[0]} == {
+        "bash",
+        "search_code",
+        "find_symbol",
+        "view_file",
+        "edit_file",
+        "read_output",
+        "finish",
+    }
+    results = {m["tool_call_id"]: m["content"] for m in llm.requests[-1] if m["role"] == "tool"}
+    assert len(results["test"]) == MAX_OUTPUT_CHARS
+    assert "FAILED tests/test_math.py" in results["test"]
+    assert "search.txt:11:" in results["search-read"]
+    assert results["test-read"].endswith("\ntest output\n")
+    assert "edit rolled back" in results["rollback"]
+    commands = {e["tool_call_id"]: e for e in timeline if e["type"] == "command_end"}
+    assert commands["blocked"]["blocked"]
+    assert commands["test"]["exit_code"] == 1
+    assert commands["rollback"]["error"] == "syntax_rollback"
+    assert commands["view"]["command"].startswith("view_file ")
+    assert commands["test"]["output"] == results["test"]
+
+    path = repo / "traj" / f"{result.run_id}.jsonl"
+    events = [json.loads(line) for line in path.read_text().splitlines()]
+    saved = [event for event in events if event["type"] == "output_offloaded"]
+    assert len(saved) == 2
+    assert (path.parent / saved[1]["output_path"]).read_text() == test_output + "\n[exit code 1]"
+    assert [event.get("error_code") for event in events if event["type"] == "output_read"] == [
+        None,
+        None,
+        "invalid_range",
+    ]
+    metrics = summarize_tool_metrics(path, ["math_ops.py"])
+    assert metrics["edit_attempts"] == 4 and metrics["edit_failure_rate"] == 0.75
+    assert metrics["edit_failures_by_reason"] == {
+        "multiple_matches": 1,
+        "no_match": 1,
+        "syntax_rollback": 1,
+    }
+    assert metrics["first_edit_turn"] == 3 and metrics["first_successful_edit_turn"] == 4
+    assert metrics["first_target_view_turn"] == 2 and metrics["outside_workspace_attempts"] == 2
+    assert metrics["offloaded_outputs"] == 2
+    assert metrics["offloaded_bytes"] == sum(event["bytes"] for event in saved)
+    assert metrics["offloaded_lines"] == sum(event["lines"] for event in saved)
+    assert metrics["output_read_calls"] == 3 and metrics["output_read_failures"] == 1
+    assert metrics["output_lines_read"] == 4
+
+
+def test_default_bash_mode_preserves_schema_prompt_and_truncation(tmp_path):
+    from patchloop.prompts import SYSTEM_PROMPT
+    from patchloop.tools import TOOLS, truncate
+
+    stdout = "first" + "x" * 8000 + "last"
+
+    class VerboseRunner(MemoryRunner):
+        def run(self, cmd, timeout):
+            return stdout
+
+    runner = VerboseRunner(tmp_path)
+    model = FakeLLM([message(tool_calls=[tool_call("run", '{"cmd":"test"}')]), message("done")])
+    run("task", model, runner, traj_dir=tmp_path, run_id="baseline")
+    assert model.tool_definitions[0] == TOOLS
+    assert model.requests[0][0]["content"] == SYSTEM_PROMPT.format(
+        environment=runner.environment, workdir=runner.workdir, max_turns=30
+    )
+    assert model.requests[1][-1]["content"] == truncate(stdout)
+    assert sorted(p.name for p in tmp_path.iterdir()) == ["baseline.jsonl"]

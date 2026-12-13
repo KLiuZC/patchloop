@@ -67,7 +67,7 @@ def test_eval_records_config_forwards_flag_and_resumes_consistently(tmp_path, mo
     seen = []
 
     def solve(instance, *args, **kwargs):
-        seen.append((kwargs["budget_reminders"], kwargs["explicit_finish"]))
+        seen.append((kwargs["budget_reminders"], kwargs["explicit_finish"], kwargs["tool_mode"]))
         return InstanceResult(
             instance["instance_id"], "agent", turns=40, budget_reminders_sent=2
         ), ""
@@ -81,10 +81,11 @@ def test_eval_records_config_forwards_flag_and_resumes_consistently(tmp_path, mo
         out_dir=tmp_path,
         budget_reminders=True,
         explicit_finish=True,
+        tool_mode="structured",
         judge=False,
     )
     summary = evaluation.evaluate(**kwargs)
-    assert seen == [(True, True)]
+    assert seen == [(True, True, "structured")]
     assert summary["budget_reminders"] is True
     assert summary["explicit_finish"] is True
     assert summary["results"][0]["budget_reminders_sent"] == 2
@@ -94,20 +95,23 @@ def test_eval_records_config_forwards_flag_and_resumes_consistently(tmp_path, mo
     config = json.loads(saved)["config"]
     assert config["instance_ids"] == ["x__y-1"]
     assert config["explicit_finish"] is True
+    assert config["tool_mode"] == summary["tool_mode"] == "structured"
     assert len(config["source_sha256"]["loop.py"]) == 64
     assert "hidden-gold" not in saved.decode()
     again = evaluation.evaluate(**kwargs)
-    assert seen == [(True, True)] and again["invocation"]["resumed_instances"] == 1
+    assert seen == [(True, True, "structured")] and again["invocation"]["resumed_instances"] == 1
     assert (tmp_path / "run_config.json").read_bytes() == saved
     with pytest.raises(ValueError, match="new --run-id"):
         evaluation.evaluate(**{**kwargs, "budget_reminders": False})
     with pytest.raises(ValueError, match="new --run-id"):
         evaluation.evaluate(**{**kwargs, "explicit_finish": False})
     with pytest.raises(ValueError, match="new --run-id"):
+        evaluation.evaluate(**{**kwargs, "tool_mode": "bash"})
+    with pytest.raises(ValueError, match="new --run-id"):
         evaluation.evaluate(
             **{**kwargs, "instances": [{**instances[0], "problem_statement": "different"}]}
         )
-    assert seen == [(True, True)]
+    assert seen == [(True, True, "structured")]
 
 
 def test_run_config_rejects_changed_source_and_legacy_results(tmp_path):

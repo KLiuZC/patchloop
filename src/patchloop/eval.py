@@ -21,6 +21,7 @@ from .command_runtime import (
 )
 from .llm import LLM, estimate_cost
 from .loop import RunInterrupted, run
+from .tools import validate_tool_mode
 from .eval_usage import normalize_usage, recover_usage
 from .prompts import TASK_TEMPLATE
 from .environment import (
@@ -138,8 +139,10 @@ def solve(
     budget_reminders: bool = False,
     explicit_finish: bool = False,
     command_policy: str = "off",
+    tool_mode: str = "bash",
 ) -> tuple[InstanceResult, str]:
     validate_command_policy(command_policy, mode)
+    validate_tool_mode(tool_mode, mode)
     iid = instance["instance_id"]
     result = InstanceResult(instance_id=iid, mode=mode)
     started = time.time()
@@ -179,6 +182,7 @@ def solve(
                         budget_reminders=budget_reminders,
                         explicit_finish=explicit_finish,
                         command_policy=policy,
+                        tool_mode=tool_mode,
                         capture_errors=True,
                         on_policy=lambda event: count_policy_event(
                             result.command_policy_counts, event
@@ -293,8 +297,10 @@ def evaluate(
     budget_reminders: bool = False,
     explicit_finish: bool = False,
     command_policy: str = "off",
+    tool_mode: str = "bash",
 ) -> dict:
     validate_command_policy(command_policy, mode)
+    validate_tool_mode(tool_mode, mode)
     if budget_reminders and mode != "agent":
         raise ValueError("--budget-reminders requires --mode agent")
     if explicit_finish and mode != "agent":
@@ -312,6 +318,7 @@ def evaluate(
         judge_workers=judge_workers,
         budget_reminders=budget_reminders,
         explicit_finish=explicit_finish,
+        tool_mode=tool_mode,
         command_policy=command_policy_metadata(command_policy),
         command_policy_targets={
             row["instance_id"]: list(MODULES.get(row.get("repo"), ())) for row in instances
@@ -349,6 +356,7 @@ def evaluate(
                 budget_reminders=budget_reminders,
                 explicit_finish=explicit_finish,
                 command_policy=command_policy,
+                tool_mode=tool_mode,
             )
         except SolveInterrupted as exc:
             result, patch, interrupted = exc.result, exc.patch, exc
@@ -434,6 +442,7 @@ def evaluate(
     summary["budget_reminders"] = budget_reminders
     summary["explicit_finish"] = explicit_finish
     summary["command_policy"] = command_policy
+    summary["tool_mode"] = tool_mode
     summary["planned_instances"] = len(instances)
     summary["pending_instance_ids"] = [
         item["instance_id"] for item in instances if item["instance_id"] not in results
@@ -598,6 +607,9 @@ def _turn_logger(iid: str, log: Callable[[str], None], explicit_finish: bool = F
         for tool in tools:
             if tool["name"] == "finish":
                 log(f"  [{iid} #{turn}] finish: {tool['output'].strip()[:160]}")
+                continue
+            if tool["name"] != "bash":
+                log(f"  [{iid} #{turn}] {tool['name']}: {tool['output'].strip()[:160]}")
                 continue
             try:
                 cmd = json.loads(tool["arguments"])["cmd"]

@@ -493,9 +493,12 @@ class _Assessment:
             recursive = False
         for path in paths:
             if path != "-":
-                self.path(path, cwd, recursive)
+                self.read_path(name, path, cwd, recursive)
         if not paths:
             self.rules.add("literal_data")
+
+    def read_path(self, name, path, cwd, recursive):
+        self.path(path, cwd, recursive)
 
     def find_command(self, arguments, cwd):
         position = 0

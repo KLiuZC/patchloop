@@ -57,6 +57,9 @@ class Trajectory:
     def command_policy(self, **record) -> None:
         self._write({"type": "command_policy", **record})
 
+    def output_event(self, event_type: str, **record) -> None:
+        self._write({"type": event_type, **record})
+
     def close(self, result) -> None:
         try:
             self._write({"type": "result", **asdict(result)})

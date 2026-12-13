@@ -9,8 +9,24 @@ from typing import Callable
 from .llm import LLM, estimate_cost
 from .eval_usage import normalize_usage
 from .command_runtime import COUNT_FIELDS, CommandPolicy, count_policy_event
-from .prompts import FINISH_REQUIRED, build_system_prompt, budget_reminder
-from .tools import FINISH_TOOL, TOOLS, bash, truncate
+from .output_store import OutputStore, summarize_output
+from .prompts import (
+    FINISH_REQUIRED,
+    STRUCTURED_FINISH_REQUIRED,
+    build_system_prompt,
+    budget_reminder,
+)
+from .tools import (
+    FINISH_TOOL,
+    MAX_OUTPUT_CHARS,
+    STRUCTURED_BASH_TOOL,
+    STRUCTURED_TOOLS,
+    TOOLS,
+    bash,
+    structured_arguments,
+    truncate,
+    validate_tool_mode,
+)
 from .trajectory import EventSink, Trajectory, record_command
 
 
@@ -77,7 +93,9 @@ def run(
     on_policy: Callable[[dict], None] | None = None,
     on_event: EventSink | None = None,
     snapshot: Callable[[], str] | None = None,
+    tool_mode: str = "bash",
 ) -> RunResult:
+    validate_tool_mode(tool_mode)
     run_id = run_id or time.strftime("%Y%m%d-%H%M%S") + "-" + uuid.uuid4().hex[:6]
     run_started = time.time()
     result = RunResult(run_id=run_id)
@@ -86,12 +104,18 @@ def run(
             raise ValueError("command policy cwd must match the runner workdir")
         result.command_policy_counts = dict.fromkeys(COUNT_FIELDS, 0)
     traj_dir = Path(traj_dir)
+    traj_path = traj_dir / f"{run_id}.jsonl"
+    patch_path = traj_dir / f"{run_id}.patch"
+    store = OutputStore(traj_dir) if tool_mode == "structured" else None
+    excluded_paths = _artifact_exclusions(runner, traj_path, patch_path, store) if store else ()
     system_prompt = build_system_prompt(
-        runner.environment, runner.workdir, max_turns, explicit_finish
+        runner.environment, runner.workdir, max_turns, explicit_finish, tool_mode=tool_mode
     )
-    tools = [*TOOLS, FINISH_TOOL] if explicit_finish else TOOLS
+    tools = [STRUCTURED_BASH_TOOL, *STRUCTURED_TOOLS] if store else TOOLS
+    if explicit_finish:
+        tools = [*tools, FINISH_TOOL]
     traj = Trajectory(
-        traj_dir / f"{run_id}.jsonl",
+        traj_path,
         meta={
             "task": task,
             **runner.describe(),
@@ -101,6 +125,7 @@ def run(
             "timeout": timeout,
             "budget_reminders": budget_reminders,
             "explicit_finish": explicit_finish,
+            "tool_mode": tool_mode,
             "system_prompt": system_prompt,
             "command_policy": command_policy.metadata() if command_policy else {"mode": "off"},
         },
@@ -191,7 +216,24 @@ def run(
 
             try:
                 for call in calls:
-                    if explicit_finish and call.function.name == "finish":
+                    name = call.function.name
+                    record = {"id": call.id, "name": name, "arguments": call.function.arguments}
+
+                    def bound_output(output: str, command: str = "") -> str:
+                        if store is None or len(output) <= MAX_OUTPUT_CHARS:
+                            return output
+                        meta = store.save(output)
+                        traj.output_event(
+                            "output_offloaded",
+                            turn=turn,
+                            tool_call_id=call.id,
+                            tool_name=name,
+                            **meta,
+                        )
+                        record["output_id"] = meta["output_id"]
+                        return summarize_output(output, meta, command)
+
+                    if explicit_finish and name == "finish":
                         if len(calls) != 1:
                             output = "finish was not accepted: call it alone after reading all other tool results."
                         else:
@@ -201,6 +243,35 @@ def run(
                                 output = f"invalid finish arguments: {e}"
                             else:
                                 output = "Submission accepted. Evaluation has not been performed by this tool."
+                    elif store is not None and name != "bash":
+                        output = _execute_structured(
+                            record,
+                            runner,
+                            timeout,
+                            store,
+                            excluded_paths,
+                            command_policy=command_policy,
+                            bound_output=bound_output,
+                            on_event=on_event,
+                            turn=turn,
+                        )
+                        if name == "read_output":
+                            traj.output_event(
+                                "output_read",
+                                turn=turn,
+                                tool_call_id=call.id,
+                                **{
+                                    field: record[field]
+                                    for field in (
+                                        "output_id",
+                                        "range",
+                                        "lines_read",
+                                        "bytes_read",
+                                        "error_code",
+                                    )
+                                    if field in record
+                                },
+                            )
                     else:
                         output = _execute(
                             call,
@@ -210,16 +281,11 @@ def run(
                             on_policy=record_policy,
                             on_event=on_event,
                             turn=turn,
+                            bound_output=bound_output if store is not None else None,
+                            record=record if store is not None else None,
                         )
                     messages.append({"role": "tool", "tool_call_id": call.id, "content": output})
-                    tool_records.append(
-                        {
-                            "id": call.id,
-                            "name": call.function.name,
-                            "arguments": call.function.arguments,
-                            "output": output,
-                        }
-                    )
+                    tool_records.append({**record, "output": output})
 
             finally:
                 traj.turn(
@@ -255,7 +321,10 @@ def run(
                     result.stop_reason = "no_tool_calls"
                     break
                 if turn < max_turns:
-                    feedback = {"role": "user", "content": FINISH_REQUIRED}
+                    feedback = {
+                        "role": "user",
+                        "content": STRUCTURED_FINISH_REQUIRED if store else FINISH_REQUIRED,
+                    }
                     messages.append(feedback)
                     traj.finish_required(turn + 1, feedback)
 
@@ -267,11 +336,14 @@ def run(
 
     # Repair callers own disposable workspaces and opt into snapshots on error.
     # Legacy callers may use the user's index: preserve it on a failed request.
+    def collect_patch():
+        return runner.diff(excluded_paths=excluded_paths) if excluded_paths else runner.diff()
+
     if failure is None or capture_errors:
         try:
-            result.patch = runner.diff()
+            result.patch = collect_patch()
             if result.patch:
-                (traj_dir / f"{run_id}.patch").write_text(result.patch, encoding="utf-8")
+                patch_path.write_text(result.patch, encoding="utf-8")
         except KeyboardInterrupt as exc:
             failure = exc
             result.finished = False
@@ -281,9 +353,9 @@ def run(
                 # The caller still owns a live disposable checkout. Retry once
                 # before cleanup, and retain received usage even if retry fails.
                 try:
-                    result.patch = runner.diff()
+                    result.patch = collect_patch()
                     if result.patch:
-                        (traj_dir / f"{run_id}.patch").write_text(result.patch, encoding="utf-8")
+                        patch_path.write_text(result.patch, encoding="utf-8")
                 except (Exception, KeyboardInterrupt) as retry_error:
                     result.error += f"; patch snapshot retry failed: {type(retry_error).__name__}: {retry_error}"
         except Exception as exc:
@@ -366,8 +438,87 @@ def _assistant_message(msg) -> dict:
     return out
 
 
+def _artifact_exclusions(runner, trajectory, patch, store):
+    directory = runner.workspace_path(trajectory.parent)
+    if directory and directory != ".":
+        return (directory,)
+    return tuple(
+        relative
+        for path in (trajectory, patch, store.path)
+        if (relative := runner.workspace_path(path))
+    )
+
+
+def _execute_structured(
+    record, runner, timeout, store, excluded_paths, *, command_policy, bound_output, on_event, turn
+):
+    name = record["name"]
+    try:
+        args = structured_arguments(name, record["arguments"])
+    except KeyError:
+        record["error_code"] = "unknown_tool"
+        return f"unknown tool {name!r}"
+    except ValueError as exc:
+        record["error_code"] = "invalid_arguments"
+        return f"invalid arguments: {exc}"
+
+    label = (
+        name
+        + " "
+        + json.dumps(
+            {key: value for key, value in args.items() if key not in {"old_str", "new_str"}},
+            ensure_ascii=True,
+        )
+    )
+    log = (
+        record_command(
+            on_event, truncate(label), tool_call_id=record["id"], phase="repair", turn=turn
+        )
+        if on_event
+        else nullcontext()
+    )
+    with log as outcome:
+        if name == "read_output":
+            record["output_id"] = args["output_id"]
+            record["range"] = {key: value for key, value in args.items() if key != "output_id"}
+            reply = store.read(**args)
+        else:
+            context = (
+                command_policy.context
+                if command_policy and command_policy.mode == "enforce"
+                else None
+            )
+            reply = runner.run_workspace_tool(
+                {
+                    "name": name,
+                    "arguments": args,
+                    "excluded_paths": excluded_paths,
+                    "workdir": str(runner.workdir),
+                    "policy_root": context.repository_root if context else None,
+                },
+                timeout,
+            )
+        output = reply.pop("output")
+        record.update(reply)
+        if name != "read_output":
+            output = bound_output(output)
+        if outcome is not None:
+            error_code = record.get("error_code", "")
+            outcome.update(output=output, error=error_code, timed_out=error_code == "timeout")
+        return output
+
+
 def _execute(
-    call, runner, timeout: int, *, command_policy=None, on_policy=None, on_event=None, turn=None
+    call,
+    runner,
+    timeout: int,
+    *,
+    command_policy=None,
+    on_policy=None,
+    on_event=None,
+    turn=None,
+    bound_output=None,
+    record=None,
 ) -> str:
     if call.function.name != "bash":
         return f"unknown tool {call.function.name!r}; only `bash` is available"
@@ -378,8 +529,12 @@ def _execute(
             raise KeyError("cmd")
     except (json.JSONDecodeError, KeyError, TypeError, AttributeError) as e:
         # fed back to the model so it can retry with well-formed arguments
+        if record is not None:
+            record["error_code"] = "invalid_arguments"
         return f"invalid arguments ({e}); expected a JSON object with a string field 'cmd'"
     if not isinstance(cmd, str):
+        if record is not None:
+            record["error_code"] = "invalid_arguments"
         return "invalid arguments: 'cmd' must be a string"
     log = (
         record_command(on_event, cmd, tool_call_id=call.id, phase="repair", turn=turn)
@@ -394,12 +549,22 @@ def _execute(
                     on_policy(event)
                 if event["action"] == "block":
                     output = command_policy.rejection(event)
+                    if record is not None:
+                        record["error_code"] = "command_blocked"
                     if outcome is not None:
                         outcome.update(output=output, blocked=True)
                     return output
-        if outcome is None:
+        if outcome is None and bound_output is None:
             return bash(cmd, runner, timeout=timeout)
         completed = runner.run_result(cmd, timeout)
-        output = truncate(completed.display(timeout)) or "[no output]"
-        outcome.update(output=output, exit_code=completed.exit_code, timed_out=completed.timed_out)
+        display = completed.display(timeout)
+        output = (
+            bound_output(display, cmd) if bound_output else truncate(display)
+        ) or "[no output]"
+        if record is not None:
+            record.update(exit_code=completed.exit_code, timed_out=completed.timed_out)
+        if outcome is not None:
+            outcome.update(
+                output=output, exit_code=completed.exit_code, timed_out=completed.timed_out
+            )
         return output
