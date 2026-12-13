@@ -42,7 +42,9 @@ def saved_attempt(tmp_path, patch=PATCH):
     return root
 
 
-def fake_harness(monkeypatch, *, resolved=False, failure_reason="no_tests_collected"):
+def fake_harness(
+    monkeypatch, *, resolved=False, failure_reason="no_tests_collected", modern_layout=False
+):
     calls = []
     monkeypatch.setattr(judging.shutil, "which", lambda name: "/test/bin/swebench")
 
@@ -53,9 +55,14 @@ def fake_harness(monkeypatch, *, resolved=False, failure_reason="no_tests_collec
         assert prediction["model_patch"] == PATCH
         assert cmd[cmd.index("-i") + 1] == IID
         assert "--task-repo" not in cmd
-        report_dir = Path(cwd) / "logs/evaluation" / run_id
+        if modern_layout:
+            report_dir = Path(cwd) / "logs/run_evaluation" / run_id
+            overall = Path(cwd) / f"{run_id}.{prediction['model_name_or_path']}.json"
+        else:
+            report_dir = Path(cwd) / "logs/evaluation" / run_id
+            overall = report_dir / "results.json"
         write_json(
-            report_dir / "results.json",
+            overall,
             {
                 "submitted_ids": [IID],
                 "completed_ids": [IID],
@@ -97,13 +104,16 @@ def fake_harness(monkeypatch, *, resolved=False, failure_reason="no_tests_collec
     return calls
 
 
-def test_judge_keeps_visible_results_and_binds_official_report_to_patch(tmp_path, monkeypatch):
+@pytest.mark.parametrize("modern_layout", [False, True], ids=["legacy", "swebench-5.0.2"])
+def test_judge_keeps_visible_results_and_binds_official_report_to_patch(
+    tmp_path, monkeypatch, modern_layout
+):
     root = saved_attempt(tmp_path)
     originals = {p.name: p.read_bytes() for p in root.iterdir() if p.is_file()}
-    calls = fake_harness(monkeypatch)
+    calls = fake_harness(monkeypatch, modern_layout=modern_layout)
     result = judging.judge_repair(root, harness_dir=tmp_path / "harness")
     assert len(calls) == 1
-    assert result["status"] == "failed" and result["resolved"] is False
+    assert result["status"] == "failed" and result["resolved"] is False, result["error"]
     assert result["visible_validation_status"] == "passed"
     assert result["patch_sha256"] == hashlib.sha256(PATCH.encode()).hexdigest()
     assert result["base_sha"] == "a" * 40

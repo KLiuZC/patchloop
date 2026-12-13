@@ -11,6 +11,13 @@ import uuid
 from datetime import datetime, timezone
 from pathlib import Path
 
+from ..swebench_reports import (
+    locate_reports,
+    report_layouts,
+    require_fresh_reports,
+    safe_artifact_path,
+)
+
 
 def _read_json(path: Path) -> dict:
     return _json_object(path.read_bytes(), path.name)
@@ -176,8 +183,7 @@ def judge_repair(
         .expanduser()
         .resolve()
     )
-    report_root = workdir / "logs/evaluation" / run_id
-    instance_report = report_root / run_id / iid
+    layouts = report_layouts(workdir, run_id)
     (attempt / "patch.diff").write_bytes(patch_bytes)
     predictions = attempt / "predictions.jsonl"
     predictions.write_text(
@@ -211,7 +217,7 @@ def judge_repair(
         "patch_applied": None,
         "tests": {},
         "harness_run_id": run_id,
-        "harness_report_dir": str(report_root),
+        "harness_report_dir": str(layouts[0].root),
         "attempt_dir": str(attempt.relative_to(root)),
         "started_at": datetime.now(timezone.utc).isoformat(),
         "error": "",
@@ -229,6 +235,7 @@ def judge_repair(
         if not exe:
             raise RuntimeError("swebench CLI not found on PATH")
         workdir.mkdir(parents=True, exist_ok=True)
+        require_fresh_reports(workdir, layouts)
         cmd = [
             exe,
             "eval",
@@ -250,14 +257,18 @@ def judge_repair(
                 cmd, cwd=workdir, stdout=log, stderr=subprocess.STDOUT, check=False
             )
         result["harness_exit_code"] = process.returncode
+        reports = locate_reports(workdir, layouts)
+        result["harness_report_dir"] = str(reports.root)
+        result["harness_summary_path"] = str(reports.summary)
+        instance_report = reports.root / run_id / iid
         for source, dest in [
-            (report_root / "results.json", "results.json"),
+            (reports.summary, "results.json"),
             (instance_report / "report.json", "report.json"),
             (instance_report / "test_output.txt", "test_output.txt"),
             (instance_report / "run_instance.log", "run_instance.log"),
             (instance_report / "patch.diff", "harness.patch.diff"),
         ]:
-            if source.exists():
+            if safe_artifact_path(workdir, source).exists():
                 shutil.copyfile(source, attempt / dest)
         if any(not p.exists() or p.read_bytes() != content for p, content in inputs.items()):
             raise ValueError("repair artifacts or submitted snapshot changed during grading")

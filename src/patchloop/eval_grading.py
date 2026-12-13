@@ -13,6 +13,9 @@ from datetime import datetime, timezone
 from pathlib import Path
 from typing import Callable
 
+from .swebench_reports import locate_reports, report_layouts, require_fresh_reports
+from .swebench_reports import safe_artifact_path as _safe_path
+
 
 HARNESS_ALIASES = {
     "SWE-bench/SWE-bench_Verified": "verified",
@@ -91,15 +94,6 @@ def _select_predictions(content: bytes, instance_ids: list[str]) -> dict[str, st
             f"missing requested predictions: {sorted(set(instance_ids) - set(selected))}"
         )
     return selected
-
-
-def _safe_path(root: Path, path: Path) -> Path:
-    current = root
-    for component in path.relative_to(root).parts:
-        current /= component
-        if current.is_symlink():
-            raise ValueError(f"symlink is not allowed in grading artifacts: {current}")
-    return path
 
 
 def _archive(root: Path, source: Path, destination: Path) -> None:
@@ -294,7 +288,7 @@ def grade_predictions(
     harness_run_id = f"{run_id}-grade-{uuid.uuid4().hex}"
     attempt = _safe_path(source.parent, source.parent / "official" / harness_run_id)
     attempt.mkdir(parents=True)
-    report_root = workdir / "logs/evaluation" / harness_run_id
+    layouts = report_layouts(workdir, harness_run_id)
     snapshot = attempt / "predictions.jsonl"
     harness_log = attempt / "harness.log"
     harness_log.touch()
@@ -312,7 +306,7 @@ def grade_predictions(
         "requested_predictions_path": str(candidate),
         "snapshot_path": str(snapshot),
         "attempt_dir": str(attempt),
-        "harness_report_dir": str(report_root),
+        "harness_report_dir": str(layouts[0].root),
         "harness_log": str(harness_log),
         "started_at": datetime.now(timezone.utc).isoformat(),
         "verdicts": verdicts,
@@ -346,7 +340,7 @@ def grade_predictions(
         if not executable:
             raise RuntimeError("swebench CLI not found on PATH")
         workdir.mkdir(parents=True, exist_ok=True)
-        _safe_path(workdir, report_root).mkdir(parents=True)
+        require_fresh_reports(workdir, layouts)
         command = [
             executable,
             "eval",
@@ -370,14 +364,17 @@ def grade_predictions(
                 command, cwd=workdir, stdout=output, stderr=subprocess.STDOUT, check=False
             )
         result["harness_exit_code"] = process.returncode
-        _archive(workdir, report_root / "results.json", attempt / "results.json")
+        reports = locate_reports(workdir, layouts)
+        result["harness_report_dir"] = str(reports.root)
+        result["harness_summary_path"] = str(reports.summary)
+        _archive(workdir, reports.summary, attempt / "results.json")
         archive_errors = {}
         for instance_id in instance_ids:
             try:
                 archived = _safe_path(attempt, attempt / "reports" / instance_id)
                 archived.mkdir(parents=True)
                 for name in ("report.json", "test_output.txt", "run_instance.log", "patch.diff"):
-                    evidence = report_root / harness_run_id / instance_id / name
+                    evidence = reports.root / harness_run_id / instance_id / name
                     _archive(
                         workdir,
                         evidence,
@@ -432,6 +429,7 @@ def grade_predictions(
         )
         _write_json(attempt / "grade.json", result)
     log(
-        f"official grade: {attempt / 'grade.json'}; harness log: {harness_log}; reports: {report_root}"
+        f"official grade: {attempt / 'grade.json'}; harness log: {harness_log}; "
+        f"reports: {result['harness_report_dir']}"
     )
     return verdicts, harness_run_id

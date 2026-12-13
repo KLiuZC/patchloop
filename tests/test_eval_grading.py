@@ -66,15 +66,19 @@ def no_real_harness(monkeypatch):
 
 @pytest.fixture
 def harness(monkeypatch):
-    state = SimpleNamespace(calls=[], mutate=None, returncode=0)
+    state = SimpleNamespace(calls=[], mutate=None, returncode=0, modern_layout=False)
 
     def run(command, *, cwd, stdout, stderr, check):
         state.calls.append(command)
         state.snapshot = Path(command[command.index("-p") + 1])
         state.rows = [json.loads(line) for line in state.snapshot.read_text().splitlines()]
         state.run_id = command[command.index("--run-id") + 1]
-        state.report_root = Path(cwd) / "logs/evaluation" / state.run_id
-        state.overall_path = state.report_root / "results.json"
+        if state.modern_layout:
+            state.report_root = Path(cwd) / "logs/run_evaluation" / state.run_id
+            state.overall_path = Path(cwd) / f"{state.run_id}.{state.run_id}.json"
+        else:
+            state.report_root = Path(cwd) / "logs/evaluation" / state.run_id
+            state.overall_path = state.report_root / "results.json"
         state.instance_dirs = {}
         overall = {
             field: []
@@ -128,7 +132,11 @@ def harness(monkeypatch):
     return state
 
 
-def test_batch_grades_only_requested_snapshot_and_preserves_evidence(tmp_path, harness):
+@pytest.mark.parametrize("modern_layout", [False, True], ids=["legacy", "swebench-5.0.2"])
+def test_batch_grades_only_requested_snapshot_and_preserves_evidence(
+    tmp_path, harness, modern_layout
+):
+    harness.modern_layout = modern_layout
     source = predictions(tmp_path, {INSTANCE: PATCH, SECOND: PATCH, EXTRA: PATCH})
     original = source.read_bytes()
     messages = []
@@ -143,7 +151,7 @@ def test_batch_grades_only_requested_snapshot_and_preserves_evidence(tmp_path, h
         and verdict["patch_applied"] is True
         and not verdict["error"]
         for verdict in verdicts.values()
-    )
+    ), verdicts
     assert harness.snapshot != source
     assert [row["instance_id"] for row in harness.rows] == [INSTANCE, SECOND]
     assert all(row["model_name_or_path"] == run_id for row in harness.rows)
@@ -856,11 +864,15 @@ def test_interrupt_saves_unknown_verdicts_before_propagating(tmp_path, monkeypat
     assert (attempts[0] / "harness.log").read_text() == "interrupted harness\n"
 
 
-def test_existing_harness_run_is_never_reused(tmp_path, monkeypatch, harness):
+@pytest.mark.parametrize("layout", ["legacy", "swebench-5.0.2"])
+def test_existing_harness_run_is_never_reused(tmp_path, monkeypatch, harness, layout):
     source = predictions(tmp_path)
     run_id = "evaluation-grade-" + "a" * 32
     monkeypatch.setattr(grading.uuid, "uuid4", lambda: SimpleNamespace(hex="a" * 32))
-    old_report = tmp_path / "harness/logs/evaluation" / run_id / "results.json"
+    if layout == "swebench-5.0.2":
+        old_report = tmp_path / "harness" / f"{run_id}.{run_id}.json"
+    else:
+        old_report = tmp_path / "harness/logs/evaluation" / run_id / "results.json"
     write_json(old_report, {"old": "report"})
     original = old_report.read_bytes()
     verdicts, actual_id = grade(source)
@@ -868,6 +880,24 @@ def test_existing_harness_run_is_never_reused(tmp_path, monkeypatch, harness):
     assert verdicts[INSTANCE]["status"] == "error"
     assert old_report.read_bytes() == original
     assert not harness.calls
+
+
+def test_current_report_is_not_combined_with_legacy_summary(tmp_path, harness):
+    source = predictions(tmp_path)
+    harness.modern_layout = True
+
+    def move_summary(state):
+        legacy = tmp_path / "harness/logs/evaluation" / state.run_id / "results.json"
+        legacy.parent.mkdir(parents=True)
+        state.overall_path.rename(legacy)
+
+    harness.mutate = move_summary
+    verdicts, run_id = grade(source)
+    attempt = tmp_path / "official" / run_id
+    assert not (attempt / "results.json").exists()
+    assert (attempt / "reports" / INSTANCE / "report.json").is_file()
+    assert verdicts[INSTANCE]["status"] == "error"
+    assert verdicts[INSTANCE]["resolved"] is None
 
 
 @pytest.mark.parametrize("target", ["source", "overall"])
