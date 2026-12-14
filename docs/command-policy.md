@@ -2,7 +2,7 @@
 
 [发展路线](../ROADMAP.md) · [执行架构](architecture.md) · [三题复验](../evals/reports/xarray3-isolation/README.md)
 
-日期：2026-10-19。分支：`feat/command-policy`。状态：**已接入 SWE-bench Agent 评测，默认关闭**。纯判定器、三种执行模式、轨迹事件和计数已实现；模拟模型与 Docker 冒烟已通过，尚未进行真实模型 A/B 实验。本阶段不调用真实模型。
+2026-10-19 的开发记录。命令策略已接入 SWE-bench Agent 评测，默认关闭。[2026-12-14 的 dev100 首轮结果](evaluation.md#dev100-首轮云端配对)
 
 当前判定版本为 `command-policy-v3`，修复 heredoc 后续操作漏检、Git diff 引用识别及绝对 `-C` 的目录恢复，同时加强离线轨迹完整性校验。修复范围与同输入复算见 [v3 功能复查](../evals/reports/command-policy-offline-v3/README.md)；v1、v2 报告保持原样。
 
@@ -144,7 +144,7 @@ Work within /testbed or a specific dependency directory. Use the prepared enviro
 
 本次执行层验收使用 [test_command_policy_execution.py](../tests/test_command_policy_execution.py) 的模拟模型验证三种模式、参数别名、调用 ID、预算、finish、异常计数、配置隔离和上下文来源；[test_command_policy_docker.py](../tests/test_command_policy_docker.py) 使用本地已有 `patchloop-toy` 镜像，验证复合命令被整条拒绝后没有创建 marker，正常读取、Python 编辑和 pytest 仍能完成。玩具任务由 1 项失败变为 2 项通过；分别覆盖自然结束和显式 finish，不是模型修复成绩。Docker 不可用或镜像缺失时测试跳过，不自动下载。
 
-执行层集成后的全量检查为 `1244 passed`，两项真实 Docker 冒烟均实际执行、未跳过。文档链接与 Git 差异格式检查通过；十遍旧实验的配置、原始轨迹和报告归档哈希保持不变。当前尚无策略开启后的真实模型解决率或费用收益结论。
+执行层集成后的全量检查为 `1244 passed`，两项真实 Docker 冒烟均实际执行、未跳过。文档链接与 Git 差异格式检查通过；十遍旧实验的配置、原始轨迹和报告归档哈希保持不变。
 
 可单独运行这两个执行层测试文件，或用 `uv run agent eval --help` 查看选项。`audit` 不是离线模式：一旦运行真实 `agent eval`，仍会调用模型并执行工具。本阶段没有发起这类运行，也没有重放旧轨迹中的下载或全盘搜索命令。
 

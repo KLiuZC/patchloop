@@ -65,13 +65,13 @@ bash evals/cloud/pipeline.sh --list evals/splits/dev100.txt --budget-cny 30 --wo
 
 费用来自结果里的价格表字段。字段是 null 时不算作 0，闸门停住。判卷的 `resolve_rate` 为空、有环境失败或有待复查时也停住。官方 `resolved` 为 null 的题留在计划题数里，不记成失败，也不把它从分母里拿掉之后当成解决率。
 
-预检对每题用同一条规则，不按题号改命令：
+预检使用镜像 `PATH` 上的 Python。Django 用 `tests/runtests.py --help`，SymPy 用 `bin/test --help`，其余支持的仓库用 `python -m pytest --version` 做批量可见检查。
 
-- 镜像里的 `python` 解析不了共享探针（`SyntaxError`）时，记为环境不适用，规则名 `probe_python_syntax`。不给这一题换解释器。
-- `site-packages` 或 `dist-packages` 里的副本，版本字符串和文件哈希都与仓库一致时，视为无害。版本或字节不同的副本仍然是问题。
-- 环境不适用的题不进入解决率分母，并按规则计数。缺镜像既不算解决，也不从计划里删掉。
+- `swebench-isolation-v3` 的共享探针可在 Python 3.5 和 3.6 运行。探针本身无法解析时记为 `probe_python_syntax`。目标导入、测试入口或可见检查失败时留待复查。
+- 安装目录中第三方包下面的同名子模块和主题目录不计为目标源码。顶层目录只有在版本字符串和文件哈希均与基线一致时才能通过。版本不同、内容不同或无法证明等价的副本继续拦截，包缓存也继续扫描。
+- 环境不适用的题不进入解决率分母，并按规则计数。缺镜像留在计划里。
 
-可见检查用的是通用命令 `python -m pytest --version`，不是某一题的测试名。
+首轮结果以 [56 题有效配对](evaluation.md#dev100-首轮云端配对) 为分母。更换预检规则后使用新的运行编号。
 
 ## 归档和配对统计
 
