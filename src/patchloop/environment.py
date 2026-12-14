@@ -9,7 +9,7 @@ import subprocess
 
 from .sandbox import DockerRunner
 
-POLICY_VERSION = "swebench-isolation-v2"
+POLICY_VERSION = "swebench-isolation-v3"
 HIDDEN_PATHS = (
     "/opt/miniconda3/pkgs",
     "/opt/conda/pkgs",

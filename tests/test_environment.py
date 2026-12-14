@@ -5,7 +5,7 @@ from types import SimpleNamespace
 import pytest
 
 import patchloop.eval as evaluation
-from patchloop import environment
+from patchloop import environment, environment_probe
 from patchloop.environment_probe import inspect_environment, restrict_history, scan_files
 from patchloop.sandbox import CommandResult, DockerRunner
 
@@ -77,6 +77,33 @@ def test_scanner_checks_external_symlink_and_allows_link_to_baseline(tmp_path):
     assert not scan_files([str(link.parent)], repo, ["xarray"])["findings"]
 
 
+def test_scanner_distinguishes_top_level_sources_from_third_party_paths(tmp_path):
+    site = tmp_path / "opt/miniconda3/envs/testbed/lib/python3.10/site-packages"
+    dist = tmp_path / "usr/lib/python3/dist-packages"
+    third_party_paths = [
+        site / "flox/xarray.py",
+        site / "pallets_sphinx_themes/themes/flask/theme.conf",
+        site / "pip/_vendor/requests/__init__.py",
+        dist / "pip/_vendor/requests/__init__.py",
+    ]
+    cache = tmp_path / "opt/miniconda3/pkgs/xarray-2025.4.0-py310h06a4308_0"
+    cached_source = cache / "lib/python3.10/site-packages/xarray"
+    top_level_module = site / "xarray.py"
+    for path in [*third_party_paths, cached_source / "__init__.py", top_level_module]:
+        path.parent.mkdir(parents=True, exist_ok=True)
+        path.write_text("sample")
+    archive = cache.parent / (cache.name + ".conda")
+    archive.write_bytes(b"archive")
+
+    report = scan_files([str(tmp_path)], tmp_path / "testbed", ["xarray", "flask", "requests"])
+    assert {(item["kind"], item["path"]) for item in report["findings"]} == {
+        ("external_project_source", str(top_level_module)),
+        ("external_project_directory", str(cached_source)),
+        ("project_archive", str(archive)),
+    }
+    assert not report["scan_errors"]
+
+
 @pytest.fixture
 def inspected_worktree(tmp_path):
     repo = tmp_path / "repo"
@@ -138,6 +165,65 @@ def test_ignored_cache_and_tracked_fixture_remain_allowed(inspected_worktree):
     assert report["status"] == "passed"
     assert not report["findings"]
     assert (repo / "gold.patch").read_text() == "tracked project fixture\n"
+
+
+@pytest.mark.parametrize("module,script", [("django", "tests/runtests.py"), ("sympy", "bin/test")])
+def test_native_test_entry_is_required_instead_of_pytest(
+    inspected_worktree, monkeypatch, module, script
+):
+    repo, config = inspected_worktree
+    config["modules"] = [module]
+    imported = []
+
+    def import_module(name):
+        imported.append(name)
+        if name != module:
+            raise ModuleNotFoundError(name)
+        return SimpleNamespace(__file__=str(repo / name / "__init__.py"))
+
+    monkeypatch.setattr(
+        environment_probe, "importlib", SimpleNamespace(import_module=import_module)
+    )
+    path = repo / script
+    path.parent.mkdir()
+    (repo / "native_fixture.py").write_text("value = 0\n")
+    path.write_text(
+        "import sys\nfrom native_fixture import value\n"
+        "assert sys.argv[1:] == ['--help']\nsys.exit(value)\n"
+    )
+
+    report = inspect_environment(config)
+    assert report["status"] == "passed"
+    assert report["test_runner"] == {"path": script, "exit_code": 0}
+    assert imported == [module]
+
+    (repo / "native_fixture.py").write_text("raise ImportError('missing test dependency')\n")
+    broken = inspect_environment(config)
+    assert broken["status"] == "failed"
+    assert "missing test dependency" in broken["test_runner"]["error"]
+    assert broken["findings"] == [{"kind": "test_runner_error", "path": str(path)}]
+
+    path.unlink()
+    missing = inspect_environment(config)
+    assert missing["status"] == "failed"
+    assert missing["findings"] == broken["findings"]
+
+
+def test_missing_pytest_still_blocks_pytest_repositories(inspected_worktree, monkeypatch):
+    repo, config = inspected_worktree
+    config["modules"] = ["xarray"]
+
+    def import_module(name):
+        if name == "pytest":
+            raise ModuleNotFoundError(name)
+        return SimpleNamespace(__file__=str(repo / name / "__init__.py"))
+
+    monkeypatch.setattr(
+        environment_probe, "importlib", SimpleNamespace(import_module=import_module)
+    )
+    report = inspect_environment(config)
+    assert report["status"] == "failed"
+    assert report["findings"] == [{"kind": "import_error", "module": "pytest"}]
 
 
 def test_failed_or_broken_probe_is_saved_and_blocks_execution(tmp_path, monkeypatch):
@@ -339,7 +425,7 @@ def test_real_xarray_cache_is_hidden_while_baseline_remains_executable(
             environment.prepare_swebench_environment(runner, instance, blocked_report, info)
         blocked = json.loads(blocked_report.read_text())
         assert blocked["status"] == "failed"
-        assert blocked["policy"]["version"] == "swebench-isolation-v2"
+        assert blocked["policy"]["version"] == "swebench-isolation-v3"
         assert {
             "kind": "evaluation_material",
             "path": "/testbed/.patchloop-probe/gold.patch",

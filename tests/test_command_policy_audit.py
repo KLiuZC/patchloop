@@ -457,6 +457,34 @@ def test_incomplete_preflight_evidence_is_not_a_new_context(tmp_path, damage):
         load_audit().build_audit(root, plan, [])
 
 
+def test_audit_accepts_successful_native_test_runner_evidence(tmp_path):
+    from patchloop.environment import POLICY_VERSION
+
+    root, plan, _ = corpus(tmp_path, [])
+    plan["instances"][0]["repo"] = "django/django"
+    plan["environment_policy"]["version"] = POLICY_VERSION
+    run = root / "example-run"
+    config_path = run / "run_config.json"
+    config = json.loads(config_path.read_text())
+    config["config"]["environment_policy"] = plan["environment_policy"]
+    write_json(config_path, config)
+    path = run / "environment/example__repo-1.json"
+    environment = json.loads(path.read_text())
+    environment["policy"] = plan["environment_policy"]
+    checks = environment["checks"]
+    checks["imports"] = {"django": {"origin": "/testbed/django/__init__.py"}}
+    checks["test_runner"] = {"path": "tests/runtests.py", "exit_code": 0}
+    write_json(path, environment)
+
+    audit = load_audit()
+    assert len(audit.build_audit(root, plan, [])["attempts"]) == 1
+
+    checks["test_runner"]["exit_code"] = 1
+    write_json(path, environment)
+    with pytest.raises(ValueError, match="native test runner did not pass"):
+        audit.build_audit(root, plan, [])
+
+
 @pytest.mark.parametrize("summary_policy", ["enforce", {"mode": "enforce"}, {}, None, "typo"])
 def test_summary_policy_must_agree_with_config_and_trajectory(tmp_path, summary_policy):
     root, plan, trajectory = corpus(tmp_path, [])

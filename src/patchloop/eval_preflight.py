@@ -11,9 +11,8 @@ Rules, applied the same way to every instance:
     inapplicable. Do not point that instance at another interpreter.
 
   same_version_site_packages
-    A site-packages or dist-packages copy whose version string and file hashes
-    match the repository tree is harmless. The probe drops that finding. A copy
-    that differs in version or bytes stays a finding.
+    The probe drops installed top-level packages whose version and file hashes
+    match the repository tree. Copies in package caches stay findings.
 """
 
 from __future__ import annotations
@@ -25,8 +24,20 @@ import shlex
 import subprocess
 from pathlib import Path
 
-GENERIC_VERIFY = "python -m pytest --version"
+from .environment import MODULES
+from .environment_probe import native_test_runner
+
 RULES = ("probe_python_syntax", "same_version_site_packages")
+
+
+def verify_command(instance_id: str) -> str:
+    repo = instance_id.rsplit("-", 1)[0].replace("__", "/", 1)
+    runner = native_test_runner(MODULES.get(repo, ()))
+    if runner:
+        return (
+            f'PYTHONPATH="$PWD${{PYTHONPATH:+:$PYTHONPATH}}" python -B {shlex.quote(runner)} --help'
+        )
+    return "python -m pytest --version"
 
 
 def cloud_host_error(system: str, machine: str) -> str:
@@ -85,8 +96,15 @@ def classify_preflight(report: dict | None, log_text: str = "") -> dict:
     if _harmless_copies(copies) and status == "failed":
         findings = (report or {}).get("findings") or []
         copy_paths = {item.get("path") for item in copies}
-        other = [item for item in findings if item.get("path") not in copy_paths]
-        if not other:
+        if (
+            findings
+            and not report.get("scan_errors")
+            and not report.get("visible_check")
+            and all(
+                item.get("kind") == "external_project_directory" and item.get("path") in copy_paths
+                for item in findings
+            )
+        ):
             return {
                 "status": "passed",
                 "rule": "",
@@ -95,8 +113,6 @@ def classify_preflight(report: dict | None, log_text: str = "") -> dict:
     text = log_text or ""
     if report:
         text += "\n" + json.dumps(report, ensure_ascii=False)
-    if "SyntaxError" in text:
-        return {"status": "inapplicable", "rule": "probe_python_syntax", "exemption": ""}
     if "image is not available" in text or "No such image" in text:
         return {"status": "image_missing", "rule": "", "exemption": ""}
     return {"status": "needs_review", "rule": "", "exemption": ""}
@@ -143,12 +159,13 @@ def docker_image_id(name: str) -> str | None:
 def run_one(root: Path, instance_id: str, artifacts: Path, memory: str, timeout: int) -> dict:
     present = [(name, docker_image_id(name)) for name in image_candidates(instance_id)]
     found = [(name, image_id) for name, image_id in present if image_id]
+    verify = verify_command(instance_id)
     row = {
         "instance_id": instance_id,
         "images_checked": [name for name, _image_id in present],
         "image": found[0][0] if len(found) == 1 else "",
         "image_id": found[0][1] if len(found) == 1 else "",
-        "verify": GENERIC_VERIFY,
+        "verify": verify,
         "exemption": "",
     }
     if len(found) == 0:
@@ -172,7 +189,7 @@ def run_one(root: Path, instance_id: str, artifacts: Path, memory: str, timeout:
         "--instance",
         instance_id,
         "--verify",
-        GENERIC_VERIFY,
+        verify,
         "--artifacts",
         str(out),
         "--memory",
@@ -201,7 +218,7 @@ def plan_rows(ids: list[str]) -> list[dict]:
             {
                 "instance_id": instance_id,
                 "status": "planned",
-                "verify": GENERIC_VERIFY,
+                "verify": verify_command(instance_id),
                 "images_checked": image_candidates(instance_id),
                 "rule": "",
                 "exemption": "",
@@ -228,7 +245,7 @@ def main(argv: list[str] | None = None) -> int:
         text = json.dumps(payload, ensure_ascii=False, indent=2)
         if args.out:
             args.out.write_text(text + "\n", encoding="utf-8")
-        print(f"plan {len(rows)} instances, verify={shlex.quote(GENERIC_VERIFY)}")
+        print(f"plan {len(rows)} instances with repository test runners")
         return 0
 
     host = cloud_host_error(platform.system(), platform.machine())

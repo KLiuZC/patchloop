@@ -10,7 +10,8 @@ import posixpath
 
 from patchloop.command_policy import assess_command
 from patchloop.command_runtime import command_policy_metadata, swebench_command_policy
-from patchloop.environment import MODULES
+from patchloop.environment import MODULES, POLICY_VERSION
+from patchloop.environment_probe import native_test_runner
 
 
 ROOT = Path(__file__).resolve().parents[1]
@@ -241,8 +242,21 @@ def validate_metadata(
         f"environment preflight did not pass: {iid}",
     )
     modules = MODULES.get(instance.get("repo"), ())
+    native_runner = native_test_runner(modules)
+    if native_runner and (environment.get("policy") or {}).get("version") == POLICY_VERSION:
+        runner = json_object(checks.get("test_runner"), "native test runner")
+        require(
+            runner.get("path") == native_runner
+            and type(runner.get("exit_code")) is int
+            and runner["exit_code"] == 0
+            and "error" not in runner,
+            f"native test runner did not pass: {iid}",
+        )
+        required_imports = set(modules)
+    else:
+        required_imports = set((*modules, "pytest"))
     require(
-        bool(modules) and set((*modules, "pytest")) <= imports.keys(),
+        bool(modules) and required_imports <= imports.keys(),
         f"missing required import origins: {iid}",
     )
     for module, imported in imports.items():

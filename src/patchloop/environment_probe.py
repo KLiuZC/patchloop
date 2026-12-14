@@ -1,7 +1,5 @@
 """Standard-library environment checks, executed inside the disposable container."""
 
-from __future__ import annotations
-
 import hashlib
 import importlib
 import json
@@ -13,12 +11,23 @@ import subprocess
 import sys
 import tempfile
 
+# This file is passed to the container's Python, including Python 3.5 and 3.6.
 _VERSION_RE = re.compile(r"^__version__\s*=\s*['\"]([^'\"]+)['\"]", re.M)
+_PACKAGE_ROOTS = {"site-packages", "dist-packages"}
+_NATIVE_TEST_RUNNERS = {("django",): "tests/runtests.py", ("sympy",): "bin/test"}
+
+
+def native_test_runner(modules):
+    return _NATIVE_TEST_RUNNERS.get(tuple(modules))
 
 
 def git(root, *args):
     result = subprocess.run(
-        ["git", "-C", str(root), *args], capture_output=True, text=True, timeout=60
+        ["git", "-C", str(root), *args],
+        stdout=subprocess.PIPE,
+        stderr=subprocess.PIPE,
+        universal_newlines=True,
+        timeout=60,
     )
     if result.returncode:
         raise RuntimeError(result.stderr.strip() or "git command failed")
@@ -26,9 +35,8 @@ def git(root, *args):
 
 
 def inside(path, root):
-    return os.path.commonpath([os.path.realpath(path), os.path.realpath(root)]) == os.path.realpath(
-        root
-    )
+    root = os.path.realpath(str(root))
+    return os.path.commonpath([os.path.realpath(str(path)), root]) == root
 
 
 def restrict_history(root, base_commit):
@@ -61,10 +69,25 @@ def restrict_history(root, base_commit):
         git(clone, "reflog", "expire", "--expire=now", "--all")
         if git(clone, "rev-parse", "HEAD") != base_commit:
             raise RuntimeError("shallow clone does not match the requested base")
-        shutil.rmtree(root / ".git")
+        shutil.rmtree(str(root / ".git"))
         shutil.move(str(clone / ".git"), str(root / ".git"))
     if git(root, "rev-parse", "HEAD^{tree}") != tree:
         raise RuntimeError("repository tree changed during history isolation")
+
+
+def _package_root(path):
+    return next((parent for parent in path.parents if parent.name in _PACKAGE_ROOTS), None)
+
+
+def _external_project_path(path, repository):
+    if inside(path, repository):
+        return False
+    installed = _package_root(path)
+    if installed is None or installed == path.parent or path.is_symlink():
+        return True
+    # A name within another installed package belongs to that package's namespace.
+    # Keep checking names in extracted package caches even under site-packages.
+    return "pkgs" in installed.parts
 
 
 def scan_files(roots, repository, modules):
@@ -73,6 +96,8 @@ def scan_files(roots, repository, modules):
     errors = []
     visited = 0
     names = set(modules)
+    source_names = {module + ".py" for module in names}
+    archive_prefixes = tuple(module.lower().replace("_", "-") + "-" for module in names)
     archive_suffixes = (".conda", ".whl", ".zip", ".tar", ".tar.gz", ".tar.bz2", ".tgz")
     material_names = {"test.patch", "gold.patch", "predictions.jsonl", "eval.sh"}
 
@@ -89,12 +114,12 @@ def scan_files(roots, repository, modules):
             visited += 1
             for name in list(dirs):
                 path = Path(directory) / name
-                if name in names and not inside(path, repository):
+                if name in names and _external_project_path(path, repository):
                     findings.append(
                         {
                             "kind": "external_project_directory",
                             "path": str(path),
-                            "resolved_path": str(path.resolve()),
+                            "resolved_path": os.path.realpath(str(path)),
                         }
                     )
                     dirs.remove(name)
@@ -103,11 +128,9 @@ def scan_files(roots, repository, modules):
                 normalized = name.lower().replace("_", "-")
                 if name in material_names:
                     findings.append({"kind": "evaluation_material", "path": str(path)})
-                if name in {m + ".py" for m in names} and not inside(path, repository):
+                if name in source_names and _external_project_path(path, repository):
                     findings.append({"kind": "external_project_source", "path": str(path)})
-                if name.endswith(archive_suffixes) and any(
-                    normalized.startswith(m.lower().replace("_", "-") + "-") for m in names
-                ):
+                if name.endswith(archive_suffixes) and normalized.startswith(archive_prefixes):
                     findings.append({"kind": "project_archive", "path": str(path)})
     return {"findings": findings, "scan_errors": errors, "directories_scanned": visited}
 
@@ -134,19 +157,25 @@ def _manifest(package):
     if package is None or not package.is_dir() or package.is_symlink():
         return None
     files = {}
-    for directory, dirs, names in os.walk(package, followlinks=False):
-        dirs[:] = sorted(name for name in dirs if name not in {"__pycache__", ".git"})
-        for name in sorted(names):
-            if name.endswith((".pyc", ".pyo")):
-                continue
-            path = Path(directory) / name
-            if path.is_symlink() or not path.is_file():
+
+    def raise_error(exc):
+        raise exc
+
+    try:
+        for directory, dirs, names in os.walk(str(package), followlinks=False, onerror=raise_error):
+            dirs[:] = sorted(name for name in dirs if name not in {"__pycache__", ".git"})
+            if any((Path(directory) / name).is_symlink() for name in dirs):
                 return None
-            try:
+            for name in sorted(names):
+                if name.endswith((".pyc", ".pyo")):
+                    continue
+                path = Path(directory) / name
+                if path.is_symlink() or not path.is_file():
+                    return None
                 digest = hashlib.sha256(path.read_bytes()).hexdigest()
-            except OSError:
-                return None
-            files[path.relative_to(package).as_posix()] = digest
+                files[path.relative_to(package).as_posix()] = digest
+    except OSError:
+        return None
     return files
 
 
@@ -169,23 +198,6 @@ def _repository_package(repository, module):
     return None
 
 
-def _site_module(path, modules):
-    parts = Path(path).parts
-    names = set(modules)
-    for marker in ("site-packages", "dist-packages"):
-        if marker not in parts:
-            continue
-        index = parts.index(marker)
-        if index + 1 >= len(parts):
-            return ""
-        name = parts[index + 1]
-        if name.endswith(".py"):
-            name = name[:-3]
-        if name in names:
-            return name
-    return ""
-
-
 def apply_site_package_exemption(findings, repository, modules):
     """Drop a site-packages copy only when its version and file hashes match the repo."""
     kept = []
@@ -195,8 +207,14 @@ def apply_site_package_exemption(findings, repository, modules):
             kept.append(finding)
             continue
         path = Path(finding.get("path") or "")
-        module = _site_module(path, modules)
-        if not module:
+        parent = path.parent
+        module = path.name
+        if (
+            parent.name not in _PACKAGE_ROOTS
+            or "pkgs" in parent.parts
+            or "pkgs" in Path(os.path.realpath(str(path))).parts
+            or module not in modules
+        ):
             kept.append(finding)
             continue
         package = path if path.is_dir() else None
@@ -220,6 +238,31 @@ def apply_site_package_exemption(findings, repository, modules):
             continue
         kept.append(finding)
     return kept, copies
+
+
+def _check_native_test_runner(root, script):
+    result = {"path": script}
+    if not (root / script).is_file() or not inside(root / script, root):
+        result["error"] = "test runner is missing or outside the worktree"
+        return result
+    env = os.environ.copy()
+    env["PYTHONPATH"] = os.pathsep.join(filter(None, (str(root), env.get("PYTHONPATH"))))
+    try:
+        proc = subprocess.run(
+            [sys.executable, "-B", script, "--help"],
+            cwd=str(root),
+            env=env,
+            stdout=subprocess.PIPE,
+            stderr=subprocess.STDOUT,
+            timeout=30,
+        )
+    except (OSError, subprocess.TimeoutExpired) as exc:
+        result["error"] = str(exc)
+        return result
+    result["exit_code"] = proc.returncode
+    if proc.returncode:
+        result["error"] = proc.stdout[-2000:].decode("utf-8", errors="replace")
+    return result
 
 
 def inspect_environment(config):
@@ -257,19 +300,29 @@ def inspect_environment(config):
         if Path(path).name in {"test.patch", "gold.patch", "predictions.jsonl", "eval.sh"}:
             findings.append({"kind": "evaluation_material", "path": str(root / path)})
     imports = {}
-    for name in [*config["modules"], "pytest"]:
+    modules = config["modules"]
+    native_runner = native_test_runner(modules)
+    required_imports = list(modules)
+    if not native_runner and "pytest" not in required_imports:
+        required_imports.append("pytest")
+    for name in required_imports:
         try:
             module = importlib.import_module(name)
             origin = (
-                str(Path(module.__file__).resolve()) if getattr(module, "__file__", None) else None
+                os.path.realpath(module.__file__) if getattr(module, "__file__", None) else None
             )
             imports[name] = {"origin": origin, "version": str(getattr(module, "__version__", ""))}
-            if name in config["modules"] and (not origin or not inside(origin, root)):
+            if name in modules and (not origin or not inside(origin, root)):
                 findings.append({"kind": "wrong_import_origin", "module": name, "path": origin})
         except Exception as exc:
-            imports[name] = {"error": f"{type(exc).__name__}: {exc}"}
+            imports[name] = {"error": "{}: {}".format(type(exc).__name__, exc)}
             findings.append({"kind": "import_error", "module": name})
-    kept, copies = apply_site_package_exemption(findings, root, config["modules"])
+    if native_runner:
+        runner = _check_native_test_runner(root, native_runner)
+        report["test_runner"] = runner
+        if runner.get("exit_code") != 0:
+            findings.append({"kind": "test_runner_error", "path": str(root / native_runner)})
+    kept, copies = apply_site_package_exemption(findings, root, modules)
     report["findings"] = kept
     report["duplicate_copies"] = copies
     report["imports"] = imports
@@ -285,5 +338,5 @@ if __name__ == "__main__":
             restrict_history(payload["workdir"], payload["base_commit"])
         result = inspect_environment(payload)
     except Exception as exc:
-        result = {"status": "error", "error": f"{type(exc).__name__}: {exc}"}
+        result = {"status": "error", "error": "{}: {}".format(type(exc).__name__, exc)}
     print("PATCHLOOP_ENVIRONMENT_REPORT=" + json.dumps(result, sort_keys=True))

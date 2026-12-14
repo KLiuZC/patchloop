@@ -1,3 +1,4 @@
+import ast
 import inspect
 import json
 import os
@@ -14,8 +15,9 @@ from patchloop.environment_probe import (
     apply_site_package_exemption,
     inspect_environment,
     restrict_history,
+    scan_files,
 )
-from patchloop.eval_preflight import classify_preflight, cloud_host_error, summarize
+from patchloop.eval_preflight import classify_preflight, cloud_host_error, plan_rows, summarize
 from patchloop.sandbox import CommandResult
 
 ROOT = Path(__file__).resolve().parents[1]
@@ -40,6 +42,41 @@ def test_probe_command_uses_image_python_from_path():
     assert "command -v python" in head
     assert "python3" not in head
     assert "/usr/bin/python" not in head
+
+
+def test_container_probe_parses_with_python_35_grammar():
+    source = Path(inspect.getfile(inspect_environment)).read_text(encoding="utf-8")
+    tree = ast.parse(source, feature_version=(3, 5))
+    assert not any(
+        isinstance(node, ast.ImportFrom)
+        and node.module == "__future__"
+        and any(alias.name == "annotations" for alias in node.names)
+        for node in ast.walk(tree)
+    )
+
+
+def test_batch_uses_the_repository_test_runner_in_plan_and_execution(tmp_path, monkeypatch):
+    from patchloop import eval_preflight
+
+    ids = ["django__django-1", "sympy__sympy-1", "scikit-learn__scikit-learn-1"]
+    suffixes = [
+        "python -B tests/runtests.py --help",
+        "python -B bin/test --help",
+        "python -m pytest --version",
+    ]
+    rows = plan_rows(ids)
+    commands = []
+
+    def run(args, **kwargs):
+        commands.append(args[args.index("--verify") + 1])
+        return subprocess.CompletedProcess(args, 2, stdout="", stderr="")
+
+    monkeypatch.setattr(eval_preflight, "docker_image_id", lambda name: "pinned")
+    monkeypatch.setattr(eval_preflight.subprocess, "run", run)
+    for row, suffix in zip(rows, suffixes, strict=True):
+        result = eval_preflight.run_one(tmp_path, row["instance_id"], tmp_path, "3g", 180)
+        assert row["verify"].endswith(suffix)
+        assert row["verify"] == result["verify"] == commands[-1]
 
 
 def test_syntax_error_is_inapplicable_and_blocks_prepare(tmp_path):
@@ -162,28 +199,32 @@ def test_exemption_keeps_different_bytes_and_non_site_copies(tmp_path):
     _write_pkg(repo / "pkg", "1.2.3", "body\n")
     match = tmp_path / "site/site-packages/pkg"
     changed = tmp_path / "site/dist-packages/pkg"
+    newer = tmp_path / "another-env/lib/python3.9/site-packages/pkg"
     conda = tmp_path / "pkgs/pkg-2025.4.0/lib/pkg"
+    cached_install = tmp_path / "pkgs/pkg-1.2.3/lib/python3.9/site-packages/pkg"
     empty = tmp_path / "site/empty/site-packages/pkg"
     _write_pkg(match, "1.2.3", "body\n")
     _write_pkg(changed, "1.2.3", "other\n")
+    _write_pkg(newer, "2.0.0", "other\n")
     _write_pkg(conda, "1.2.3", "body\n")
+    _write_pkg(cached_install, "1.2.3", "body\n")
     empty.mkdir(parents=True)
     link = tmp_path / "site/linked/site-packages/pkg"
     link.parent.mkdir(parents=True)
-    link.symlink_to(repo / "pkg", target_is_directory=True)
-    findings = [
-        {"kind": "external_project_directory", "path": str(path)}
-        for path in (match, changed, conda, empty, link)
-    ]
+    link.symlink_to(match, target_is_directory=True)
+    findings = scan_files([str(tmp_path)], repo, ["pkg"])["findings"]
     kept, copies = apply_site_package_exemption(findings, repo, ["pkg"])
     kept_paths = {item["path"] for item in kept}
     copy_paths = {item["path"] for item in copies}
     assert str(match) not in kept_paths
     assert str(changed) in kept_paths
+    assert str(newer) in kept_paths
     assert str(conda) in kept_paths
+    assert str(cached_install) in kept_paths
     assert str(empty) in kept_paths
     assert str(link) in kept_paths
     assert str(conda) not in copy_paths
+    assert str(cached_install) not in copy_paths
     changed_copy = next(item for item in copies if item["path"] == str(changed))
     assert changed_copy["same_version"] is True
     assert changed_copy["same_bytes"] is False
@@ -214,6 +255,20 @@ def test_classifier_has_no_instance_special_case():
     assert classify_preflight(matching) == classify_preflight(other) == decision
     errored = dict(matching, status="error")
     assert classify_preflight(errored)["status"] == "needs_review"
+
+
+def test_classifier_keeps_health_and_scan_failures_for_review():
+    report = {
+        "status": "failed",
+        "duplicate_copies": [
+            {"path": "/opt/site-packages/pkg", "same_version": True, "same_bytes": True}
+        ],
+        "visible_check": {"exit_code": 1, "output": "SyntaxError: invalid syntax"},
+    }
+    assert classify_preflight(report)["status"] == "needs_review"
+    report.pop("visible_check")
+    report["scan_errors"] = ["permission denied"]
+    assert classify_preflight(report)["status"] == "needs_review"
 
 
 def test_summary_counts_inapplicable_without_dropping_other_rows():
